@@ -1,6 +1,5 @@
 from datetime import date
 from decimal import Decimal
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from rest_framework import status
@@ -8,7 +7,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from attendance.models import AttendanceEvent
-from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project
+from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project, Task
 from exceptions.models import ExceptionFlag
 from holidays.models import Holiday
 from leave.models import LeaveBalance, LeaveRequest, LeaveType
@@ -59,6 +58,7 @@ class EndToEndEndpointTests(APITestCase):
 
         self.client_obj = Client.objects.create(org=self.org, name='Acme')
         self.project = Project.objects.create(org=self.org, client=self.client_obj, name='Acme Project')
+        self.task = Task.objects.create(org=self.org, project=self.project, name='Ops Task')
         self.site = ClientSite.objects.create(
             org=self.org,
             client=self.client_obj,
@@ -103,6 +103,7 @@ class EndToEndEndpointTests(APITestCase):
         )
         self.client_b = Client.objects.create(org=self.org_b, name='OtherClient')
         self.project_b = Project.objects.create(org=self.org_b, client=self.client_b, name='OtherProject')
+        self.task_b = Task.objects.create(org=self.org_b, project=self.project_b, name='Other Task')
         self.site_b = ClientSite.objects.create(org=self.org_b, client=self.client_b, name='OtherSite')
 
     def _create_profile(
@@ -282,6 +283,19 @@ class EndToEndEndpointTests(APITestCase):
         self.auth_as(self.employee_user)
         today = date.today().isoformat()
 
+        # Assignment belongs to another employee in the same org.
+        wrong_assignment = self.client.post(
+            '/api/worklogs/',
+            {
+                'assignment_id': str(self.assignment2.id),
+                'project_id': str(self.project.id),
+                'date': today,
+                'minutes': 60,
+            },
+            format='json',
+        )
+        self.assertEqual(wrong_assignment.status_code, status.HTTP_404_NOT_FOUND)
+
         mismatch = self.client.post(
             '/api/worklogs/',
             {
@@ -293,6 +307,19 @@ class EndToEndEndpointTests(APITestCase):
             format='json',
         )
         self.assertEqual(mismatch.status_code, status.HTTP_404_NOT_FOUND)
+
+        wrong_task = self.client.post(
+            '/api/worklogs/',
+            {
+                'assignment_id': str(self.assignment.id),
+                'project_id': str(self.project.id),
+                'task_id': str(self.task_b.id),
+                'date': today,
+                'minutes': 60,
+            },
+            format='json',
+        )
+        self.assertEqual(wrong_task.status_code, status.HTTP_404_NOT_FOUND)
 
         missing_week = self.client.get('/api/worklogs/week/')
         self.assertEqual(missing_week.status_code, status.HTTP_400_BAD_REQUEST)
@@ -395,11 +422,10 @@ class EndToEndEndpointTests(APITestCase):
         week_start = get_week_start(date.today())
         ts = Timesheet.objects.create(org=self.org, employee=self.employee2_profile, week_start=week_start, status=Timesheet.Status.SUBMITTED)
 
-        # Employee (not manager) calling bulk approve should not approve anything.
+        # Employee (not manager) calling bulk approve is forbidden.
         self.auth_as(self.employee_user)
         bulk = self.client.post('/api/timesheets/bulk-approve/', {'week_start': week_start.isoformat()}, format='json')
-        self.assertEqual(bulk.status_code, status.HTTP_200_OK)
-        self.assertEqual(bulk.data['approved_count'], 0)
+        self.assertEqual(bulk.status_code, status.HTTP_403_FORBIDDEN)
 
         # Manager M can reject direct report, but not outsider
         self.auth_as(self.manager_user)
@@ -451,3 +477,47 @@ class EndToEndEndpointTests(APITestCase):
         self.assertEqual(resolve_ok.status_code, status.HTTP_200_OK)
         flag.refresh_from_db()
         self.assertEqual(flag.status, ExceptionFlag.Status.RESOLVED)
+
+    def test_manager_exception_list_excludes_cross_org_bad_manager_links(self):
+        _, cross_profile = self._create_profile(
+            email='cross-org-report@orgb.com',
+            first='Cross',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=self.manager_profile,
+            entity=self.main_b,
+            org=self.org_b,
+            department=self.dept_b,
+        )
+        cross_assignment = Assignment.objects.create(
+            org=self.org_b,
+            employee=cross_profile,
+            legal_entity=self.main_b,
+            client=self.client_b,
+            project=self.project_b,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            is_active=True,
+        )
+        cross_event = AttendanceEvent.objects.create(
+            org=self.org_b,
+            employee=cross_profile,
+            assignment=cross_assignment,
+            type=AttendanceEvent.Type.IN,
+            device_id='cross-dev',
+        )
+        cross_flag = ExceptionFlag.objects.create(
+            org=self.org_b,
+            employee=cross_profile,
+            manager=self.manager_profile,
+            severity=ExceptionFlag.Severity.MEDIUM,
+            code='GPS_MISSING',
+            entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
+            entity_id=cross_event.id,
+            status=ExceptionFlag.Status.OPEN,
+        )
+
+        self.auth_as(self.manager_user)
+        response = self.client.get('/api/exceptions/?status=OPEN')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = response.data['results'] if isinstance(response.data, dict) and 'results' in response.data else response.data
+        returned_ids = {item['id'] for item in payload}
+        self.assertNotIn(str(cross_flag.id), returned_ids)

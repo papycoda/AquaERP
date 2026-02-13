@@ -1,16 +1,19 @@
 from rest_framework import generics, status
-from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
+from rest_framework.throttling import AnonRateThrottle
 from drf_spectacular.utils import extend_schema
 from django.contrib.auth import authenticate
-from .models import Org, Client, Project, ClientSite, Assignment
+from .models import Client, Project, ClientSite, Assignment
 from .serializers import (
     UserSerializer, CurrentUserSerializer, AssignmentDetailSerializer,
     ClientSerializer, ProjectSerializer, ClientSiteSerializer
 )
-from .permissions import IsOrgMember
+
+
+class LoginRateThrottle(AnonRateThrottle):
+    scope = 'login'
 
 
 class AuthLoginView(generics.GenericAPIView):
@@ -19,6 +22,7 @@ class AuthLoginView(generics.GenericAPIView):
     """
     permission_classes = [AllowAny]
     serializer_class = UserSerializer
+    throttle_classes = [LoginRateThrottle]
 
     @extend_schema(
         summary='User login',
@@ -70,7 +74,7 @@ class AuthLogoutView(generics.GenericAPIView):
     def post(self, request):
         try:
             request.user.auth_token.delete()
-        except:
+        except Token.DoesNotExist:
             pass
 
         return Response({'message': 'Logged out successfully'})

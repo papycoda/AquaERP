@@ -1,9 +1,32 @@
-import requests
+import re
 from datetime import date
+from urllib.parse import urlparse
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from django.core.management.base import BaseCommand
-from django.utils import timezone
 from core.models import Org
 from holidays.models import Holiday
+
+NAGER_HOST = 'date.nager.at'
+REQUEST_TIMEOUT_SECONDS = 5
+COUNTRY_CODE_RE = re.compile(r'^[A-Z]{2}$')
+
+
+def build_retrying_session():
+    retry = Retry(
+        total=3,
+        backoff_factor=0.5,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=['GET'],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session = requests.Session()
+    session.mount('https://', adapter)
+    session.mount('http://', adapter)
+    return session
 
 
 class Command(BaseCommand):
@@ -17,7 +40,11 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         org_id = options['org_id']
         year = options['year'] or date.today().year
-        country_code = options['country_code']
+        country_code = options['country_code'].upper().strip()
+
+        if not COUNTRY_CODE_RE.match(country_code):
+            self.stdout.write(self.style.ERROR('country-code must be a 2-letter ISO country code'))
+            return
 
         # Get organization
         try:
@@ -28,14 +55,29 @@ class Command(BaseCommand):
 
         # Fetch holidays from Nager.Date API
         url = f'https://date.nager.at/api/v3/PublicHolidays/{year}/{country_code}'
+        parsed = urlparse(url)
+        if parsed.scheme != 'https' or parsed.netloc != NAGER_HOST:
+            self.stdout.write(self.style.ERROR('Holiday source URL failed host allowlist validation'))
+            return
+
         self.stdout.write(f'Fetching holidays from {url}...')
 
         try:
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
+            session = build_retrying_session()
+            response = session.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+            if response.status_code != 200:
+                self.stdout.write(self.style.ERROR(f'Failed to fetch holidays: upstream status {response.status_code}'))
+                return
             holidays_data = response.json()
         except requests.RequestException as e:
             self.stdout.write(self.style.ERROR(f'Failed to fetch holidays: {e}'))
+            return
+        except ValueError as e:
+            self.stdout.write(self.style.ERROR(f'Failed to parse holidays response: {e}'))
+            return
+
+        if not isinstance(holidays_data, list):
+            self.stdout.write(self.style.ERROR('Unexpected holiday response format'))
             return
 
         # Sync holidays
@@ -43,8 +85,10 @@ class Command(BaseCommand):
         updated_count = 0
 
         for holiday_data in holidays_data:
-            holiday_date = holiday_data['date']
-            holiday_name = holiday_data['name']
+            holiday_date = holiday_data.get('date')
+            holiday_name = holiday_data.get('name')
+            if not holiday_date or not holiday_name:
+                continue
 
             # Check if holiday already exists
             holiday, created = Holiday.objects.get_or_create(

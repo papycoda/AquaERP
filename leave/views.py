@@ -13,6 +13,7 @@ from .services import (
     LeaveApprovalAuthorizationError,
     LeaveApprovalInsufficientBalanceError,
 )
+from core.permissions import IsManagerOrAdmin
 from audit.services import log_action
 
 
@@ -68,7 +69,7 @@ class LeaveRequestListView(generics.ListAPIView):
         # Managers can see their team's requests
         if employee.role == employee.Role.MANAGER or employee.role == employee.Role.ADMIN:
             from core.models import EmployeeProfile
-            direct_reports = EmployeeProfile.objects.filter(manager=employee)
+            direct_reports = EmployeeProfile.objects.filter(org=employee.org, manager=employee)
             queryset = LeaveRequest.objects.filter(
                 org=employee.org,
                 employee__in=direct_reports
@@ -231,7 +232,7 @@ class LeaveRequestApproveView(generics.GenericAPIView):
     """
     Approve leave request (manager only).
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Approve leave request',
@@ -278,7 +279,7 @@ class LeaveRequestRejectView(generics.GenericAPIView):
     """
     Reject leave request (manager only).
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Reject leave request',

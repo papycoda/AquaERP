@@ -3,7 +3,17 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { getQueuedEvents, getQueuedEventCount, getFailedEvents, getFailedEventCount } from '../utils/offlineQueue';
+import {
+  addFailedEvent,
+  getFailedEventCount,
+  getFailedEvents,
+  getQueuedEventCount,
+  getQueuedEvents,
+  isRetryLimitReached,
+  removeFailedEvent,
+  removeQueuedEvent,
+  updateQueuedEvent
+} from '../utils/offlineQueue';
 import { api } from '../api';
 import type { QueuedAttendanceEvent } from '../types';
 
@@ -22,30 +32,10 @@ export function useOfflineQueue(): UseOfflineQueueReturn {
   const [failedEvents, setFailedEvents] = useState<QueuedAttendanceEvent[]>(getFailedEvents());
   const [isFlushing, setIsFlushing] = useState(false);
 
-  // Update counts when window comes online
-  useEffect(() => {
-    const updateCounts = () => {
-      setQueuedCount(getQueuedEventCount());
-      setFailedCount(getFailedEventCount());
-      setFailedEvents(getFailedEvents());
-    };
-
-    const handleOnline = () => {
-      updateCounts();
-      flushQueue();
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('focus', updateCounts);
-
-    // Initial flush on mount
-    updateCounts();
-    flushQueue();
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('focus', updateCounts);
-    };
+  const syncQueueState = useCallback(() => {
+    setQueuedCount(getQueuedEventCount());
+    setFailedCount(getFailedEventCount());
+    setFailedEvents(getFailedEvents());
   }, []);
 
   const flushQueue = useCallback(async () => {
@@ -54,40 +44,71 @@ export function useOfflineQueue(): UseOfflineQueueReturn {
 
     setIsFlushing(true);
 
-    for (const event of queued) {
-      try {
-        await api.post('/attendance/events/', event.payload);
+    try {
+      for (const event of queued) {
+        if (isRetryLimitReached(event)) {
+          addFailedEvent({
+            ...event,
+            lastError: event.lastError || 'Retry limit reached'
+          });
+          removeQueuedEvent(event.id);
+          continue;
+        }
 
-        // Success - remove from queue
-        const { removeQueuedEvent } = await import('../utils/offlineQueue');
-        removeQueuedEvent(event.id);
-      } catch (error) {
-        // Failed - add to failed list and stop processing
-        const { addFailedEvent, removeQueuedEvent, updateQueuedEvent } = await import('../utils/offlineQueue');
-        const apiError = error as { response?: { data?: { error?: string } } };
-        updateQueuedEvent(event.id, apiError.response?.data?.error || 'Unknown error');
-        addFailedEvent(event);
-        removeQueuedEvent(event.id);
+        try {
+          await api.post('/attendance/events/', event.payload);
+          removeQueuedEvent(event.id);
+        } catch (error) {
+          const apiError = error as { response?: { status?: number; data?: { error?: string } } };
+          const statusCode = apiError.response?.status;
+          const isClientError = typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500;
+          const errorMessage = apiError.response?.data?.error || 'Unknown error';
 
-        // Stop flushing on 4xx errors (don't retry immediately)
-        if (apiError.response && apiError.response.status >= 400 && apiError.response.status < 500) {
-          break;
+          updateQueuedEvent(event.id, errorMessage);
+          const updated = getQueuedEvents().find((queuedEvent) => queuedEvent.id === event.id);
+
+          if (isClientError || (updated && isRetryLimitReached(updated))) {
+            addFailedEvent(
+              updated || {
+                ...event,
+                retryCount: event.retryCount + 1,
+                lastError: errorMessage
+              }
+            );
+            removeQueuedEvent(event.id);
+          }
         }
       }
+    } finally {
+      syncQueueState();
+      setIsFlushing(false);
     }
+  }, [syncQueueState]);
 
-    setQueuedCount(getQueuedEventCount());
-    setFailedCount(getFailedEventCount());
-    setFailedEvents(getFailedEvents());
-    setIsFlushing(false);
-  }, []);
+  // Update counts when window comes online
+  useEffect(() => {
+    const handleOnline = () => {
+      syncQueueState();
+      flushQueue();
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', syncQueueState);
+
+    // Initial flush on mount
+    syncQueueState();
+    flushQueue();
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', syncQueueState);
+    };
+  }, [flushQueue, syncQueueState]);
 
   const discardFailedEvent = useCallback((eventId: string) => {
-    const { removeFailedEvent } = require('../utils/offlineQueue');
     removeFailedEvent(eventId);
-    setFailedCount(getFailedEventCount());
-    setFailedEvents(getFailedEvents());
-  }, []);
+    syncQueueState();
+  }, [syncQueueState]);
 
   return {
     queuedCount,

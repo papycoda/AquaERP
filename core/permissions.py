@@ -72,6 +72,9 @@ class IsManagerOfEmployee(permissions.BasePermission):
         if not current_employee:
             return False
 
+        if current_employee.role not in [current_employee.Role.MANAGER, current_employee.Role.ADMIN]:
+            return False
+
         # Get target employee
         if hasattr(obj, 'employee'):
             target_employee = obj.employee
@@ -84,6 +87,22 @@ class IsManagerOfEmployee(permissions.BasePermission):
             return False
 
         return target_employee.manager == current_employee
+
+
+class IsManagerOrAdmin(permissions.BasePermission):
+    """
+    Permission to restrict access to MANAGER/ADMIN roles.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        employee = getattr(request.user, 'employee_profile', None)
+        if not employee:
+            return False
+
+        return employee.role in [employee.Role.MANAGER, employee.Role.ADMIN]
 
 
 class IsOrgAdmin(permissions.BasePermission):

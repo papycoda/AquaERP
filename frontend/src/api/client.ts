@@ -3,7 +3,7 @@
  */
 
 import axios, { type AxiosError } from 'axios';
-import { getToken } from '../utils/auth';
+import { clearAuth, getToken } from '../utils/auth';
 import type { ApiError } from '../types';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -33,7 +33,7 @@ api.interceptors.response.use(
   (error: AxiosError<ApiError>) => {
     // Handle 401 Unauthorized - clear auth and redirect to login
     if (error.response?.status === 401) {
-      localStorage.clear();
+      clearAuth();
       window.location.href = '/login';
     }
     return Promise.reject(error);

@@ -11,7 +11,7 @@ import type {
   LeaveRequestCreate,
   ExceptionResolve
 } from '../types';
-import { setToken, setUser, clearAuth, getUser } from '../utils/auth';
+import { setToken, setUser, clearAuth } from '../utils/auth';
 import { queueEvent } from '../utils/offlineQueue';
 
 // Auth Queries
@@ -224,9 +224,6 @@ export function useLeaveBalances() {
 }
 
 export function useLeaveRequests() {
-  const user = getUser();
-  const isManager = user?.employee_profile?.role === 'MANAGER' || user?.employee_profile?.role === 'ADMIN';
-
   return useQuery({
     queryKey: queryKeys.leaveRequests,
     queryFn: () => leaveApi.getRequests(),

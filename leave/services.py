@@ -110,13 +110,13 @@ def approve_leave(leave_request, manager):
     with transaction.atomic():
         leave_request = LeaveRequest.objects.select_for_update().select_related(
             'employee', 'leave_type', 'org'
-        ).get(id=leave_request.id)
+        ).get(id=leave_request.id, org=manager.org)
 
         employee = leave_request.employee
         leave_type = leave_request.leave_type
         org = leave_request.org
 
-        if employee.manager != manager:
+        if employee.org_id != manager.org_id or employee.manager != manager:
             raise LeaveApprovalAuthorizationError("You are not authorized to approve this leave request")
 
         working_days = compute_working_days(

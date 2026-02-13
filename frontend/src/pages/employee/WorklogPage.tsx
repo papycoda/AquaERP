@@ -52,8 +52,8 @@ export function WorklogPage() {
         note: formData.note || undefined
       });
       setShowModal(false);
-    } catch (error) {
-      console.error('Failed to create worklog entry:', error);
+    } catch {
+      // The mutation error is surfaced via query error states/toasts in consuming views.
     }
   };
 
@@ -144,7 +144,7 @@ export function WorklogPage() {
               </Card>
             );
           }
-        )}
+        ))}
       </div>
 
       {/* Add Entry Modal */}

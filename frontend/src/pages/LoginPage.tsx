@@ -5,8 +5,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLogin } from '../hooks';
-import { setToken, setUser, isManager } from '../utils/auth';
-import { Card, Input, Button, Skeleton } from '../components/common';
+import { isManager } from '../utils/auth';
+import { Card, Input, Button } from '../components/common';
 import { z } from 'zod';
 
 // Zod schema for login validation

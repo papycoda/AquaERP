@@ -70,7 +70,7 @@ export const attendanceApi = {
 // Worklog APIs
 export const worklogApi = {
   createEntry: async (data: WorkLogEntryCreate) => {
-    const response = await api.post<WorkLogEntry>('/worklogs/entries/', data);
+    const response = await api.post<WorkLogEntry>('/worklogs/', data);
     return response.data;
   },
 
@@ -139,7 +139,7 @@ export const leaveApi = {
   },
 
   createRequest: async (data: LeaveRequestCreate) => {
-    const response = await api.post<LeaveRequest>('/leave/requests/', data);
+    const response = await api.post<LeaveRequest>('/leave/requests/create/', data);
     return response.data;
   },
 

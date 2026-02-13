@@ -6,7 +6,7 @@ from django.utils import timezone
 from .models import Timesheet
 from .serializers import TimesheetSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
-from core.permissions import IsManagerOfEmployee
+from core.permissions import IsManagerOrAdmin
 from audit.services import log_action
 
 
@@ -119,7 +119,7 @@ class TimesheetApproveView(generics.GenericAPIView):
     """
     Approve timesheet (manager only).
     """
-    permission_classes = [IsAuthenticated, IsManagerOfEmployee]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Approve timesheet',
@@ -172,7 +172,7 @@ class TimesheetRejectView(generics.GenericAPIView):
     """
     Reject timesheet (manager only).
     """
-    permission_classes = [IsAuthenticated, IsManagerOfEmployee]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Reject timesheet',
@@ -230,15 +230,13 @@ class TimesheetBulkApproveView(generics.GenericAPIView):
     """
     Bulk approve clean timesheets (manager only).
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Bulk approve clean timesheets',
         description='Approve all clean timesheets for direct reports'
     )
     def post(self, request):
-        from datetime import date
-
         manager = request.user.employee_profile
         week_start_str = request.data.get('week_start')
 

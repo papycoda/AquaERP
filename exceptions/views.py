@@ -2,11 +2,10 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
-from django.shortcuts import get_object_or_404
 from .models import ExceptionFlag
 from .serializers import ExceptionFlagSerializer, ExceptionResolveSerializer
 from .services import list_manager_exceptions, resolve_exception
-from core.permissions import IsOrgMember
+from core.permissions import IsManagerOrAdmin
 
 
 class ExceptionListView(generics.ListAPIView):
@@ -80,7 +79,7 @@ class ExceptionResolveView(generics.GenericAPIView):
     """
     Resolve exception (manager only).
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
 
     @extend_schema(
         summary='Resolve exception',

@@ -54,20 +54,21 @@ copy .env.example .env
 
 2. **Edit .env with your configuration**:
 ```env
-SECRET_KEY=your-secret-key-here
+SECRET_KEY=replace-with-a-long-random-secret
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
-DATABASE_URL=postgresql://user:password@localhost:5432/workops
-TIME_ZONE=Africa/Lagos
-```
-
-**Or set environment variables directly**:
-```env
 DB_NAME=workops
 DB_USER=postgres
 DB_PASSWORD=postgres
 DB_HOST=localhost
 DB_PORT=5432
+TIME_ZONE=Africa/Lagos
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000
+CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000
+LOGIN_THROTTLE_RATE=10/minute
+
+# Optional SQLite fallback for local smoke tests
+USE_SQLITE=False
 ```
 
 ## Database Setup & Migrations
@@ -366,6 +367,14 @@ Tests are located in each app's `tests/` directory.
 **Run all tests**:
 ```bash
 python manage.py test
+```
+
+**Security and lint checks**:
+```bash
+ruff check .
+bandit -r .
+pip-audit
+python manage.py check --deploy
 ```
 
 **Run specific app tests**:

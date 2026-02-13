@@ -1,4 +1,3 @@
-from django.utils import timezone
 from .models import ExceptionFlag
 from audit.services import log_action
 
@@ -63,9 +62,10 @@ def list_manager_exceptions(manager, status=None):
     from core.models import EmployeeProfile
 
     # Get direct reports
-    direct_reports = EmployeeProfile.objects.filter(manager=manager)
+    direct_reports = EmployeeProfile.objects.filter(org=manager.org, manager=manager)
 
     queryset = ExceptionFlag.objects.filter(
+        org=manager.org,
         employee__in=direct_reports
     )
 
@@ -87,8 +87,6 @@ def resolve_exception(flag, resolver, note=None):
     Returns:
         Updated ExceptionFlag instance
     """
-    from django.utils import timezone
-
     flag.status = ExceptionFlag.Status.RESOLVED
     flag.resolved_by = resolver
     flag.resolved_at = timezone.now()

@@ -3,11 +3,9 @@
  */
 
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getUser, clearAuth, isManager } from '../utils/auth';
-import { useLogout } from '../hooks';
-import { useOfflineQueue } from '../hooks/useOfflineQueue';
-import { toApiDate } from '../utils/format';
+import { getUser, isManager } from '../../utils/auth';
+import { useLogout } from '../../hooks';
+import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 
 interface NavItem {
   to: string;
@@ -30,10 +28,9 @@ const managerNav: NavItem[] = [
 
 export function AppShell() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const logout = useLogout();
   const user = getUser();
-  const { queuedCount } = useOfflineQueue();
+  const { queuedCount, failedCount, failedEvents, discardFailedEvent } = useOfflineQueue();
   const isMgr = isManager();
 
   const handleLogout = async () => {
@@ -111,6 +108,30 @@ export function AppShell() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 py-6 md:px-6">
+        {failedCount > 0 && (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4">
+            <p className="text-sm font-medium text-red-800">
+              Failed attendance sync events: {failedCount}
+            </p>
+            <div className="mt-2 space-y-2">
+              {failedEvents.slice(0, 3).map((event) => (
+                <div key={event.id} className="flex items-center justify-between rounded border border-red-100 bg-white px-3 py-2">
+                  <div className="text-xs text-gray-700">
+                    <p className="font-medium">{event.payload.type} | retries: {event.retryCount}</p>
+                    {event.lastError && <p className="text-red-700">{event.lastError}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => discardFailedEvent(event.id)}
+                    className="rounded bg-red-100 px-2 py-1 text-xs font-medium text-red-800 hover:bg-red-200"
+                  >
+                    Discard
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <Outlet />
       </main>
 

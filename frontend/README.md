@@ -32,7 +32,7 @@ A React + TypeScript mobile-first web application for workforce operations manag
 
 2. Configure your API base URL in `.env`:
    ```env
-   VITE_API_BASE_URL=http://localhost:8000
+   VITE_API_BASE_URL=http://localhost:8000/api
    ```
 
 ## Installation & Run
@@ -68,7 +68,8 @@ When an attendance event POST fails (network error, server down):
 - Event is queued in `localStorage` under `queued_attendance_events`
 - A persistent badge shows "Queued events: N"
 - On browser going online or app regaining focus, queued events are flushed sequentially
-- On 4xx errors, flushing stops and event is moved to `failed_attendance_events`
+- Transient failures are retried up to a max retry limit
+- Poison events (client errors or max retries reached) are moved to `failed_attendance_events`
 - Failed events can be viewed and discarded
 
 ## Routes

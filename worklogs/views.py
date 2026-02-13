@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.db.models import Sum
 from .models import WorkLogEntry
 from .serializers import WorkLogEntrySerializer, WorkLogEntryCreateSerializer, WorkLogDaySerializer
-from core.models import Assignment, Project
+from core.models import Assignment, Project, Task
 from timesheets.services import is_week_locked_for_employee
 from attendance.services import compute_daily_attendance
 from exceptions.models import ExceptionFlag
@@ -42,7 +42,8 @@ class WorkLogEntryCreateView(generics.GenericAPIView):
         try:
             assignment = Assignment.objects.get(
                 id=serializer.validated_data['assignment_id'],
-                org=org
+                org=org,
+                employee=employee,
             )
         except Assignment.DoesNotExist:
             return Response(
@@ -69,6 +70,22 @@ class WorkLogEntryCreateView(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        task = None
+        task_id = serializer.validated_data.get('task_id')
+        if task_id:
+            try:
+                task = Task.objects.get(id=task_id, org=org)
+            except Task.DoesNotExist:
+                return Response(
+                    {'error': 'Task not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            if task.project_id != project.id:
+                return Response(
+                    {'error': 'Task does not belong to selected project'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         # Create work log entry
         worklog = WorkLogEntry.objects.create(
             org=org,
@@ -76,7 +93,7 @@ class WorkLogEntryCreateView(generics.GenericAPIView):
             assignment=assignment,
             date=serializer.validated_data['date'],
             project=project,
-            task_id=serializer.validated_data.get('task_id'),
+            task=task,
             minutes=serializer.validated_data['minutes'],
             note=serializer.validated_data.get('note')
         )

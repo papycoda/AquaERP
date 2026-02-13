@@ -239,10 +239,11 @@ def bulk_approve_clean(manager, week_start=None):
         list: Approved timesheet IDs
     """
     # Get direct reports
-    direct_reports = EmployeeProfile.objects.filter(manager=manager)
+    direct_reports = EmployeeProfile.objects.filter(org=manager.org, manager=manager)
 
     # Query submitted timesheets
     queryset = Timesheet.objects.filter(
+        org=manager.org,
         employee__in=direct_reports,
         status=Timesheet.Status.SUBMITTED
     )
@@ -253,7 +254,7 @@ def bulk_approve_clean(manager, week_start=None):
     approved_ids = []
 
     with transaction.atomic():
-        for timesheet in queryset:
+        for timesheet in queryset.select_for_update():
             if is_timesheet_clean(timesheet):
                 timesheet.status = Timesheet.Status.APPROVED
                 timesheet.approved_at = timezone.now()
