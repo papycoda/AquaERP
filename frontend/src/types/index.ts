@@ -1,0 +1,314 @@
+// Core Types
+export interface User {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name?: string;
+  is_active: boolean;
+}
+
+export type UserRole = 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+
+export interface EmployeeProfile {
+  id: string;
+  org: string;
+  user_id: string;
+  user?: User;
+  primary_legal_entity: string;
+  legal_entity_name?: string;
+  department?: string;
+  department_name?: string;
+  manager?: string;
+  manager_name?: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CurrentUser {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  employee_profile: EmployeeProfile;
+}
+
+export interface LoginResponse {
+  token: string;
+  user: CurrentUser;
+}
+
+// Assignment Types
+export interface Assignment {
+  id: string;
+  org: string;
+  employee?: string;
+  employee_name?: string;
+  legal_entity: string;
+  legal_entity_name?: string;
+  client: string;
+  client_name: string;
+  project: string;
+  project_name: string;
+  site?: string;
+  site_name?: string;
+  policy: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+  start_date?: string;
+  end_date?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Client {
+  id: string;
+  org: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Project {
+  id: string;
+  org: string;
+  client: string;
+  client_name: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task {
+  id: string;
+  org: string;
+  project: string;
+  project_name: string;
+  name: string;
+}
+
+// Attendance Types
+export type AttendanceEventType = 'IN' | 'OUT' | 'BREAK_START' | 'BREAK_END';
+export type AttendanceEventStatus = 'OK' | 'FLAGGED';
+
+export interface AttendanceEvent {
+  id: string;
+  org: string;
+  employee: string;
+  employee_name?: string;
+  assignment: string;
+  assignment_details?: Assignment;
+  type: AttendanceEventType;
+  server_ts: string;
+  client_ts?: string;
+  lat?: number;
+  lng?: number;
+  accuracy_m?: number;
+  device_id: string;
+  ip?: string;
+  user_agent?: string;
+  status: AttendanceEventStatus;
+}
+
+export interface AttendanceEventCreate {
+  assignment_id: string;
+  type: AttendanceEventType;
+  client_ts?: string;
+  lat?: number;
+  lng?: number;
+  accuracy_m?: number;
+  device_id: string;
+  ip?: string;
+  user_agent?: string;
+}
+
+export interface AttendanceEventResponse {
+  event: AttendanceEvent;
+  flags_created: number;
+  flag_ids: string[];
+}
+
+export interface AttendanceDay {
+  date: string;
+  minutes_worked: number;
+  minutes_break: number;
+  flags: string[];
+  status: string;
+}
+
+export interface AttendanceWeek {
+  week_start: string;
+  days: AttendanceDay[];
+}
+
+// Worklog Types
+export interface WorkLogEntry {
+  id: string;
+  org: string;
+  employee: string;
+  assignment: string;
+  date: string;
+  project: string;
+  project_name?: string;
+  task_id?: string;
+  minutes: number;
+  note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkLogEntryCreate {
+  assignment_id: string;
+  project_id: string;
+  date: string;
+  task_id?: string;
+  minutes: number;
+  note?: string;
+}
+
+export interface WorkLogDay {
+  date: string;
+  total_minutes: number;
+  entries: WorkLogEntry[];
+}
+
+export interface WorkLogWeek {
+  week_start: string;
+  days: WorkLogDay[];
+}
+
+// Timesheet Types
+export type TimesheetStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+
+export interface Timesheet {
+  id: string;
+  org: string;
+  employee: string;
+  employee_name?: string;
+  week_start: string;
+  week_end: string;
+  total_attendance_minutes: number;
+  total_worklog_minutes: number;
+  expected_minutes: number;
+  extra_minutes: number;
+  status: TimesheetStatus;
+  submitted_at?: string;
+  locked_at?: string;
+  approved_at?: string;
+  approved_by?: string;
+  rejection_reason?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Leave Types
+export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface LeaveType {
+  id: string;
+  org: string;
+  name: string;
+  code: string;
+  description?: string;
+  default_allowance_days: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveBalance {
+  id: string;
+  org: string;
+  employee: string;
+  leave_type: string;
+  leave_type_name?: string;
+  year: number;
+  balance_days: number;
+  used_days: number;
+  pending_days: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  org: string;
+  employee: string;
+  employee_name?: string;
+  leave_type: string;
+  leave_type_name?: string;
+  start_date: string;
+  end_date: string;
+  working_days: number;
+  reason?: string;
+  status: LeaveRequestStatus;
+  approver?: string;
+  approver_name?: string;
+  rejection_reason?: string;
+  decided_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveRequestCreate {
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  reason?: string;
+}
+
+// Exception Types
+export type ExceptionStatus = 'OPEN' | 'RESOLVED';
+export type ExceptionSeverity = 'LOW' | 'MEDIUM' | 'HIGH';
+export type ExceptionCode =
+  | 'GPS_MISSING'
+  | 'GPS_POOR_ACCURACY'
+  | 'DEVICE_CHANGED'
+  | 'OVERLAPPING_SESSION'
+  | 'OUTSIDE_GEOFENCE'
+  | 'MISSING_CLOCK_OUT'
+  | 'WORKLOG_GT_ATTENDANCE'
+  | 'OUT_WITHOUT_IN'
+  | 'BREAK_END_WITHOUT_START'
+  | 'OFFLINE_SYNC_BURST';
+
+export interface ExceptionFlag {
+  id: string;
+  org: string;
+  employee: string;
+  employee_name?: string;
+  manager?: string;
+  manager_name?: string;
+  code: ExceptionCode;
+  severity: ExceptionSeverity;
+  description?: string;
+  status: ExceptionStatus;
+  resolved_at?: string;
+  resolved_by?: string;
+  resolved_by_name?: string;
+  resolution_note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExceptionResolve {
+  note?: string;
+}
+
+// Queued Event (Offline)
+export interface QueuedAttendanceEvent {
+  id: string;
+  payload: AttendanceEventCreate;
+  timestamp: number;
+  retryCount: number;
+  lastError?: string;
+}
+
+// API Error Response
+export interface ApiError {
+  error?: string;
+  code?: string;
+  detail?: string;
+  non_field_errors?: string[];
+}

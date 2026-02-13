@@ -1,0 +1,102 @@
+from rest_framework import permissions
+
+
+class IsOrgMember(permissions.BasePermission):
+    """
+    Permission to check if user belongs to the same org as the object.
+    """
+
+    def has_object_permission(self, request, view, obj):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        employee = getattr(request.user, 'employee_profile', None)
+        if not employee:
+            return False
+
+        return obj.org == employee.org
+
+
+class IsEmployeeSelfOrManagerOrAdmin(permissions.BasePermission):
+    """
+    Permission to allow access if user is:
+    - The employee themselves
+    - The employee's manager
+    - An org admin
+    """
+
+    def has_object_permission(self, request, view, obj):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        current_employee = getattr(request.user, 'employee_profile', None)
+        if not current_employee:
+            return False
+
+        # Admins have access
+        if current_employee.role == current_employee.Role.ADMIN:
+            return True
+
+        # Check if it's the employee themselves
+        if hasattr(obj, 'employee'):
+            target_employee = obj.employee
+        elif hasattr(obj, 'user'):
+            target_employee = getattr(obj.user, 'employee_profile', None)
+        else:
+            target_employee = obj
+
+        if not target_employee:
+            return False
+
+        # Self access
+        if target_employee == current_employee:
+            return True
+
+        # Manager access
+        if target_employee.manager == current_employee:
+            return True
+
+        return False
+
+
+class IsManagerOfEmployee(permissions.BasePermission):
+    """
+    Permission to check if requestor is the manager of the employee.
+    """
+
+    def has_object_permission(self, request, view, obj):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        current_employee = getattr(request.user, 'employee_profile', None)
+        if not current_employee:
+            return False
+
+        # Get target employee
+        if hasattr(obj, 'employee'):
+            target_employee = obj.employee
+        elif hasattr(obj, 'user'):
+            target_employee = getattr(obj.user, 'employee_profile', None)
+        else:
+            target_employee = obj
+
+        if not target_employee:
+            return False
+
+        return target_employee.manager == current_employee
+
+
+class IsOrgAdmin(permissions.BasePermission):
+    """
+    Permission to check if user is an org admin.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        employee = getattr(request.user, 'employee_profile', None)
+        if not employee:
+            return False
+
+        return employee.role == employee.Role.ADMIN

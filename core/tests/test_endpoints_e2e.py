@@ -1,0 +1,453 @@
+from datetime import date
+from decimal import Decimal
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
+
+from attendance.models import AttendanceEvent
+from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project
+from exceptions.models import ExceptionFlag
+from holidays.models import Holiday
+from leave.models import LeaveBalance, LeaveRequest, LeaveType
+from timesheets.models import Timesheet
+from timesheets.services import get_week_start
+
+
+class EndToEndEndpointTests(APITestCase):
+    def setUp(self):
+        self.user_model = get_user_model()
+
+        # Org A setup
+        self.org = Org.objects.create(name='Org A')
+        self.main = LegalEntity.objects.create(org=self.org, name='Main', code='MAIN')
+        self.sub = LegalEntity.objects.create(org=self.org, name='Sub', code='SUB')
+        self.dept = Department.objects.create(org=self.org, legal_entity=self.main, name='Operations')
+
+        self.admin_user, self.admin_profile = self._create_profile(
+            email='admin@orga.com',
+            first='Admin',
+            role=EmployeeProfile.Role.ADMIN,
+            manager=None,
+            entity=self.main,
+            is_staff=True,
+        )
+        self.manager_user, self.manager_profile = self._create_profile(
+            email='manager@orga.com',
+            first='Manager',
+            role=EmployeeProfile.Role.MANAGER,
+            manager=None,
+            entity=self.main,
+            is_staff=True,
+        )
+        self.employee_user, self.employee_profile = self._create_profile(
+            email='employee@orga.com',
+            first='Employee',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=self.manager_profile,
+            entity=self.sub,
+        )
+        self.employee2_user, self.employee2_profile = self._create_profile(
+            email='employee2@orga.com',
+            first='Employee2',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=self.manager_profile,
+            entity=self.sub,
+        )
+
+        self.client_obj = Client.objects.create(org=self.org, name='Acme')
+        self.project = Project.objects.create(org=self.org, client=self.client_obj, name='Acme Project')
+        self.site = ClientSite.objects.create(
+            org=self.org,
+            client=self.client_obj,
+            name='Acme Site',
+            lat=Decimal('6.5244'),
+            lng=Decimal('3.3792'),
+            radius_m=150,
+        )
+        self.assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            legal_entity=self.sub,
+            client=self.client_obj,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            is_active=True,
+        )
+        self.assignment2 = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee2_profile,
+            legal_entity=self.sub,
+            client=self.client_obj,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            is_active=True,
+        )
+
+        # Org B setup (for boundary checks)
+        self.org_b = Org.objects.create(name='Org B')
+        self.main_b = LegalEntity.objects.create(org=self.org_b, name='MainB', code='MAINB')
+        self.dept_b = Department.objects.create(org=self.org_b, legal_entity=self.main_b, name='OpsB')
+        self.outsider_user, self.outsider_profile = self._create_profile(
+            email='outsider@orgb.com',
+            first='Outsider',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=None,
+            entity=self.main_b,
+            org=self.org_b,
+            department=self.dept_b,
+        )
+        self.client_b = Client.objects.create(org=self.org_b, name='OtherClient')
+        self.project_b = Project.objects.create(org=self.org_b, client=self.client_b, name='OtherProject')
+        self.site_b = ClientSite.objects.create(org=self.org_b, client=self.client_b, name='OtherSite')
+
+    def _create_profile(
+        self,
+        email,
+        first,
+        role,
+        manager,
+        entity,
+        org=None,
+        department=None,
+        is_staff=False,
+    ):
+        org = org or self.org
+        department = department or self.dept
+        user = self.user_model.objects.create_user(
+            email=email,
+            password='StrongPass123!',
+            first_name=first,
+            last_name='User',
+            is_staff=is_staff,
+        )
+        profile = EmployeeProfile.objects.create(
+            org=org,
+            user=user,
+            primary_legal_entity=entity,
+            department=department,
+            manager=manager,
+            role=role,
+        )
+        return user, profile
+
+    def auth_as(self, user):
+        self.client.force_authenticate(user=user)
+
+    def _attendance_payload(self):
+        return {
+            'assignment_id': str(self.assignment.id),
+            'type': 'IN',
+            'device_id': 'dev1',
+            'lat': '6.5244000',
+            'lng': '3.3792000',
+            'accuracy_m': 20,
+        }
+
+    def test_protected_endpoints_require_auth(self):
+        today = date.today().isoformat()
+        week_start = get_week_start(date.today()).isoformat()
+        timesheet = Timesheet.objects.create(org=self.org, employee=self.employee_profile, week_start=get_week_start(date.today()))
+        leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=20)
+        leave_req = LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            start_date=date.today(),
+            end_date=date.today(),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.PENDING,
+        )
+        holiday = Holiday.objects.create(org=self.org, date=date.today(), name='Today Holiday')
+        event = AttendanceEvent.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            assignment=self.assignment,
+            type=AttendanceEvent.Type.IN,
+            device_id='dev1',
+        )
+        flag = ExceptionFlag.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            manager=self.manager_profile,
+            severity=ExceptionFlag.Severity.MEDIUM,
+            code='GPS_MISSING',
+            entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
+            entity_id=event.id,
+            status=ExceptionFlag.Status.OPEN,
+        )
+
+        checks = [
+            ('get', '/api/me/', None),
+            ('post', '/api/auth/logout/', {}),
+            ('get', '/api/assignments/active/', None),
+            ('get', '/api/clients/', None),
+            ('get', '/api/projects/', None),
+            ('get', '/api/sites/', None),
+            ('post', '/api/attendance/events/', self._attendance_payload()),
+            ('get', f'/api/attendance/day/?date={today}', None),
+            ('get', f'/api/attendance/week/?week_start={week_start}', None),
+            ('post', '/api/worklogs/', {'assignment_id': str(self.assignment.id), 'project_id': str(self.project.id), 'date': today, 'minutes': 60}),
+            ('get', f'/api/worklogs/week/?week_start={week_start}', None),
+            ('get', '/api/timesheets/current/', None),
+            ('get', f'/api/timesheets/{timesheet.id}/', None),
+            ('post', f'/api/timesheets/{timesheet.id}/submit/', {}),
+            ('post', f'/api/timesheets/{timesheet.id}/approve/', {}),
+            ('post', f'/api/timesheets/{timesheet.id}/reject/', {'rejection_reason': 'x'}),
+            ('post', '/api/timesheets/bulk-approve/', {'week_start': week_start}),
+            ('get', '/api/leave/types/', None),
+            ('get', '/api/leave/balances/', None),
+            ('get', '/api/leave/requests/', None),
+            ('post', '/api/leave/requests/create/', {'leave_type_id': str(leave_type.id), 'start_date': today, 'end_date': today}),
+            ('get', f'/api/leave/requests/{leave_req.id}/', None),
+            ('post', f'/api/leave/requests/{leave_req.id}/approve/', {}),
+            ('post', f'/api/leave/requests/{leave_req.id}/reject/', {'rejection_reason': 'x'}),
+            ('get', '/api/holidays/', None),
+            ('get', f'/api/holidays/{holiday.id}/', None),
+            ('post', '/api/holidays/override/', {'date': today, 'name': 'Manual'}),
+            ('get', '/api/exceptions/', None),
+            ('get', f'/api/exceptions/{flag.id}/', None),
+            ('post', f'/api/exceptions/{flag.id}/resolve/', {'note': 'ok'}),
+        ]
+
+        for method, url, payload in checks:
+            response = getattr(self.client, method)(url, payload, format='json') if payload is not None else getattr(self.client, method)(url)
+            self.assertIn(response.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN], msg=f'{method.upper()} {url}')
+
+    def test_auth_login_logout_me_flow(self):
+        login = self.client.post('/api/auth/login/', {'email': 'employee@orga.com', 'password': 'StrongPass123!'}, format='json')
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        token = login.data['token']
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+        me = self.client.get('/api/me/')
+        self.assertEqual(me.status_code, status.HTTP_200_OK)
+        self.assertEqual(me.data['email'], 'employee@orga.com')
+
+        logout = self.client.post('/api/auth/logout/', {}, format='json')
+        self.assertEqual(logout.status_code, status.HTTP_200_OK)
+
+        me_after = self.client.get('/api/me/')
+        self.assertEqual(me_after.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_auth_login_validation(self):
+        missing = self.client.post('/api/auth/login/', {'email': 'employee@orga.com'}, format='json')
+        self.assertEqual(missing.status_code, status.HTTP_400_BAD_REQUEST)
+
+        invalid = self.client.post('/api/auth/login/', {'email': 'employee@orga.com', 'password': 'wrong'}, format='json')
+        self.assertEqual(invalid.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_context_endpoints_org_scope_and_filters(self):
+        self.auth_as(self.employee_user)
+
+        clients = self.client.get('/api/clients/')
+        self.assertEqual(clients.status_code, status.HTTP_200_OK)
+        client_names = [c['name'] for c in clients.data['results']]
+        self.assertIn('Acme', client_names)
+        self.assertNotIn('OtherClient', client_names)
+
+        projects = self.client.get(f'/api/projects/?client_id={self.client_obj.id}')
+        self.assertEqual(projects.status_code, status.HTTP_200_OK)
+        self.assertTrue(all(str(p['client']) == str(self.client_obj.id) for p in projects.data['results']))
+
+        sites = self.client.get(f'/api/sites/?client_id={self.client_obj.id}')
+        self.assertEqual(sites.status_code, status.HTTP_200_OK)
+        self.assertTrue(all(str(s['client']) == str(self.client_obj.id) for s in sites.data['results']))
+
+        active = self.client.get('/api/assignments/active/')
+        self.assertEqual(active.status_code, status.HTTP_200_OK)
+        employee_assignment_ids = {str(item['id']) for item in active.data['results']}
+        self.assertIn(str(self.assignment.id), employee_assignment_ids)
+        self.assertNotIn(str(self.assignment2.id), employee_assignment_ids)
+
+    def test_attendance_day_week_validation_errors(self):
+        self.auth_as(self.employee_user)
+        missing_day = self.client.get('/api/attendance/day/')
+        self.assertEqual(missing_day.status_code, status.HTTP_400_BAD_REQUEST)
+
+        invalid_day = self.client.get('/api/attendance/day/?date=2026-99-99')
+        self.assertEqual(invalid_day.status_code, status.HTTP_400_BAD_REQUEST)
+
+        missing_week = self.client.get('/api/attendance/week/')
+        self.assertEqual(missing_week.status_code, status.HTTP_400_BAD_REQUEST)
+
+        invalid_week = self.client.get('/api/attendance/week/?week_start=bad-date')
+        self.assertEqual(invalid_week.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_worklog_validation_and_week_errors(self):
+        self.auth_as(self.employee_user)
+        today = date.today().isoformat()
+
+        mismatch = self.client.post(
+            '/api/worklogs/',
+            {
+                'assignment_id': str(self.assignment.id),
+                'project_id': str(self.project_b.id),
+                'date': today,
+                'minutes': 60,
+            },
+            format='json',
+        )
+        self.assertEqual(mismatch.status_code, status.HTTP_404_NOT_FOUND)
+
+        missing_week = self.client.get('/api/worklogs/week/')
+        self.assertEqual(missing_week.status_code, status.HTTP_400_BAD_REQUEST)
+
+        invalid_week = self.client.get('/api/worklogs/week/?week_start=oops')
+        self.assertEqual(invalid_week.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_holiday_endpoints_and_admin_override_security(self):
+        holiday = Holiday.objects.create(org=self.org, date=date(2026, 1, 1), name='New Year', is_public=True, is_override=False)
+        Holiday.objects.create(org=self.org_b, date=date(2026, 1, 1), name='Other Org Holiday', is_public=True, is_override=False)
+
+        self.auth_as(self.employee_user)
+        lst = self.client.get('/api/holidays/?year=2026')
+        self.assertEqual(lst.status_code, status.HTTP_200_OK)
+        names = [h['name'] for h in lst.data['results']]
+        self.assertIn('New Year', names)
+        self.assertNotIn('Other Org Holiday', names)
+
+        detail = self.client.get(f'/api/holidays/{holiday.id}/')
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+
+        non_admin_override = self.client.post('/api/holidays/override/', {'date': '2026-05-01', 'name': 'Workers Day'}, format='json')
+        self.assertEqual(non_admin_override.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.auth_as(self.admin_user)
+        create_override = self.client.post('/api/holidays/override/', {'date': '2026-05-01', 'name': 'Workers Day'}, format='json')
+        self.assertEqual(create_override.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(create_override.data['is_override'])
+
+        update_override = self.client.post('/api/holidays/override/', {'date': '2026-05-01', 'name': 'Workers Day', 'is_public': False}, format='json')
+        self.assertEqual(update_override.status_code, status.HTTP_200_OK)
+        self.assertFalse(update_override.data['is_public'])
+
+    def test_leave_endpoints_and_security_boundaries(self):
+        leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=20)
+        LeaveBalance.objects.create(org=self.org, employee=self.employee_profile, leave_type=leave_type, year=2026, balance_days=Decimal('20'))
+
+        self.auth_as(self.employee_user)
+        types = self.client.get('/api/leave/types/')
+        self.assertEqual(types.status_code, status.HTTP_200_OK)
+        balances = self.client.get('/api/leave/balances/')
+        self.assertEqual(balances.status_code, status.HTTP_200_OK)
+
+        create = self.client.post(
+            '/api/leave/requests/create/',
+            {
+                'leave_type_id': str(leave_type.id),
+                'start_date': '2026-03-02',
+                'end_date': '2026-03-03',
+            },
+            format='json',
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        req_id = create.data['id']
+
+        own_detail = self.client.get(f'/api/leave/requests/{req_id}/')
+        self.assertEqual(own_detail.status_code, status.HTTP_200_OK)
+
+        # Other employee in same org cannot read this request
+        self.auth_as(self.employee2_user)
+        other_detail = self.client.get(f'/api/leave/requests/{req_id}/')
+        self.assertEqual(other_detail.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Manager can read team member request
+        self.auth_as(self.manager_user)
+        mgr_detail = self.client.get(f'/api/leave/requests/{req_id}/')
+        self.assertEqual(mgr_detail.status_code, status.HTTP_200_OK)
+
+    def test_leave_insufficient_balance_at_approval_conflict(self):
+        leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=10)
+        balance = LeaveBalance.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            year=2026,
+            balance_days=Decimal('5'),
+        )
+        req = LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 3, 2),
+            end_date=date(2026, 3, 6),
+            working_days=Decimal('5'),
+            status=LeaveRequest.Status.PENDING,
+            approver=self.manager_profile,
+        )
+        # Balance changed before approval
+        balance.balance_days = Decimal('1')
+        balance.save(update_fields=['balance_days'])
+
+        self.auth_as(self.manager_user)
+        response = self.client.post(f'/api/leave/requests/{req.id}/approve/')
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(response.data.get('code'), 'INSUFFICIENT_BALANCE_AT_APPROVAL')
+        req.refresh_from_db()
+        self.assertEqual(req.status, LeaveRequest.Status.PENDING)
+
+    def test_timesheet_reject_non_report_forbidden_and_bulk_for_employee_noop(self):
+        week_start = get_week_start(date.today())
+        ts = Timesheet.objects.create(org=self.org, employee=self.employee2_profile, week_start=week_start, status=Timesheet.Status.SUBMITTED)
+
+        # Employee (not manager) calling bulk approve should not approve anything.
+        self.auth_as(self.employee_user)
+        bulk = self.client.post('/api/timesheets/bulk-approve/', {'week_start': week_start.isoformat()}, format='json')
+        self.assertEqual(bulk.status_code, status.HTTP_200_OK)
+        self.assertEqual(bulk.data['approved_count'], 0)
+
+        # Manager M can reject direct report, but not outsider
+        self.auth_as(self.manager_user)
+        reject = self.client.post(f'/api/timesheets/{ts.id}/reject/', {'rejection_reason': 'fix'}, format='json')
+        self.assertEqual(reject.status_code, status.HTTP_200_OK)
+
+        outsider_ts = Timesheet.objects.create(
+            org=self.org_b,
+            employee=self.outsider_profile,
+            week_start=week_start,
+            status=Timesheet.Status.SUBMITTED,
+        )
+        not_found = self.client.post(f'/api/timesheets/{outsider_ts.id}/approve/')
+        self.assertEqual(not_found.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_exception_detail_and_resolve_security(self):
+        event = AttendanceEvent.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            assignment=self.assignment,
+            type=AttendanceEvent.Type.IN,
+            device_id='dev1',
+        )
+        flag = ExceptionFlag.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            manager=self.manager_profile,
+            severity=ExceptionFlag.Severity.HIGH,
+            code='GPS_MISSING',
+            entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
+            entity_id=event.id,
+            status=ExceptionFlag.Status.OPEN,
+        )
+
+        # Peer employee cannot read other's exception detail
+        self.auth_as(self.employee2_user)
+        detail_forbidden = self.client.get(f'/api/exceptions/{flag.id}/')
+        self.assertEqual(detail_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Peer employee cannot resolve
+        resolve_forbidden = self.client.post(f'/api/exceptions/{flag.id}/resolve/', {'note': 'x'}, format='json')
+        self.assertEqual(resolve_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Manager can read and resolve
+        self.auth_as(self.manager_user)
+        detail_ok = self.client.get(f'/api/exceptions/{flag.id}/')
+        self.assertEqual(detail_ok.status_code, status.HTTP_200_OK)
+        resolve_ok = self.client.post(f'/api/exceptions/{flag.id}/resolve/', {'note': 'verified'}, format='json')
+        self.assertEqual(resolve_ok.status_code, status.HTTP_200_OK)
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, ExceptionFlag.Status.RESOLVED)
