@@ -1,0 +1,22 @@
+"""URL configuration for HR module."""
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    # People Management
+    path('people/', views.HRPeopleListView.as_view(), name='hr_people_list'),
+    path('people/<uuid:id>/', views.HRPeopleDetailView.as_view(), name='hr_people_detail'),
+
+    # Leave Type Management (HR Admin)
+    path('leave/types/', views.HRLeaveTypeListView.as_view(), name='hr_leave_types_list'),
+    path('leave/types/create/', views.HRLeaveTypeCreateView.as_view(), name='hr_leave_type_create'),
+    path('leave/types/<uuid:id>/', views.HRLeaveTypeDetailView.as_view(), name='hr_leave_type_detail'),
+
+    # Leave Balance Management (HR)
+    path('leave/balances/', views.HRLeaveBalanceListView.as_view(), name='hr_leave_balances_list'),
+    path('leave/balances/<uuid:id>/', views.HRLeaveBalanceDetailView.as_view(), name='hr_leave_balance_detail'),
+    path('leave/balances/<uuid:id>/adjust/', views.HRLeaveBalanceAdjustView.as_view(), name='hr_leave_balance_adjust'),
+
+    # Leave Requests (HR view - all org requests)
+    path('leave/requests/', views.HRLeaveRequestListView.as_view(), name='hr_leave_requests_list'),
+]

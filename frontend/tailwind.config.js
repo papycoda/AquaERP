@@ -10,17 +10,28 @@ export default {
         aqua: {
           50: '#f0f9f9',
           100: '#d9f2f1',
+          200: '#a5e6e4',
+          300: '#5ce0dc',
+          400: '#32d2ce',
           500: '#14b8a6',
           600: '#0d9488', // Primary Brand Color
           700: '#0f766e',
+          800: '#115e59',
+          900: '#134e4a',
         },
         slate: {
           900: '#1e293b', // Sidebar & Headers
           950: '#0f172a',
         },
         coral: {
+          50: '#fff1f2',
+          100: '#ffe4e6',
+          200: '#fecdd3',
+          300: '#fda4af',
+          400: '#fb7185',
           500: '#f43f5e', // Destructive Actions
           600: '#e11d48',
+          700: '#be123c',
         }
       },
       borderRadius: {

@@ -13,7 +13,7 @@ from .services import (
     LeaveApprovalAuthorizationError,
     LeaveApprovalInsufficientBalanceError,
 )
-from core.permissions import IsManagerOrAdmin
+from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
 from audit.services import log_action
 
 
@@ -30,7 +30,9 @@ class LeaveTypeListView(generics.ListAPIView):
         description='Retrieve all leave types for the organization'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return LeaveType.objects.none()
         return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
 
@@ -47,7 +49,9 @@ class LeaveBalanceListView(generics.ListAPIView):
         description='Retrieve leave balances for current employee'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return LeaveBalance.objects.none()
         return LeaveBalance.objects.filter(
             org=employee.org,
             employee=employee
@@ -67,7 +71,9 @@ class LeaveRequestListView(generics.ListAPIView):
         description='Retrieve leave requests (own or team if manager)'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return LeaveRequest.objects.none()
 
         # Managers can see their team's requests
         if employee.role == employee.Role.MANAGER or employee.role == employee.Role.ADMIN:
@@ -100,7 +106,12 @@ class LeaveRequestDetailView(generics.RetrieveAPIView):
         description='Retrieve specific leave request by ID'
     )
     def get(self, request, id):
-        employee = request.user.employee_profile
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return Response(
+                {'error': 'You are not authorized to view this leave request'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=employee.org)
         except LeaveRequest.DoesNotExist:
@@ -137,7 +148,12 @@ class LeaveRequestCreateView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        employee = request.user.employee_profile
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return Response(
+                {'error': 'You are not authorized to create this leave request'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         org = employee.org
 
         # Get leave type
@@ -242,7 +258,12 @@ class LeaveRequestApproveView(generics.GenericAPIView):
         description='Approve a pending leave request (manager only)'
     )
     def post(self, request, id):
-        manager = request.user.employee_profile
+        manager = get_fresh_employee_profile(request.user)
+        if not manager:
+            return Response(
+                {'error': 'You are not authorized to approve this leave request'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)
@@ -294,7 +315,12 @@ class LeaveRequestRejectView(generics.GenericAPIView):
         serializer = LeaveRequestRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        manager = request.user.employee_profile
+        manager = get_fresh_employee_profile(request.user)
+        if not manager:
+            return Response(
+                {'error': 'You are not authorized to reject this leave request'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)

@@ -5,7 +5,7 @@ from drf_spectacular.utils import extend_schema
 from .models import ExceptionFlag
 from .serializers import ExceptionFlagSerializer, ExceptionResolveSerializer
 from .services import list_manager_exceptions, resolve_exception
-from core.permissions import IsManagerOrAdmin
+from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
 
 
 class ExceptionListView(generics.ListAPIView):
@@ -21,7 +21,9 @@ class ExceptionListView(generics.ListAPIView):
         description='Retrieve exceptions (own or team if manager), optionally filtered by status'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return ExceptionFlag.objects.none()
 
         # Managers can see their team's exceptions
         if employee.role == employee.Role.MANAGER or employee.role == employee.Role.ADMIN:
@@ -54,7 +56,12 @@ class ExceptionDetailView(generics.RetrieveAPIView):
         description='Retrieve specific exception by ID'
     )
     def get(self, request, id):
-        employee = request.user.employee_profile
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return Response(
+                {'error': 'You are not authorized to view this exception'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         try:
             flag = ExceptionFlag.objects.get(id=id, org=employee.org)
         except ExceptionFlag.DoesNotExist:
@@ -90,7 +97,12 @@ class ExceptionResolveView(generics.GenericAPIView):
         serializer = ExceptionResolveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        resolver = request.user.employee_profile
+        resolver = get_fresh_employee_profile(request.user)
+        if not resolver:
+            return Response(
+                {'error': 'You are not authorized to resolve this exception'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         try:
             flag = ExceptionFlag.objects.get(id=id, org=resolver.org)

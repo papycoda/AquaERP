@@ -17,6 +17,9 @@ urlpatterns = [
     path('projects/', views.ProjectListView.as_view(), name='projects_list'),
     path('sites/', views.ClientSiteListView.as_view(), name='sites_list'),
 
+    # Manager endpoints
+    path('manager/team/status/', views.ManagerTeamStatusView.as_view(), name='manager_team_status'),
+
     # Attendance endpoints
     path('attendance/', include('attendance.urls')),
 
@@ -34,4 +37,7 @@ urlpatterns = [
 
     # Exceptions endpoints
     path('exceptions/', include('exceptions.urls')),
+
+    # HR endpoints
+    path('hr/', include('hr.urls')),
 ]

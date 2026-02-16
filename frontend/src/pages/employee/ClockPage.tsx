@@ -127,7 +127,7 @@ export function ClockPage() {
         <h3 className="mb-6 font-semibold text-slate-900">Clock Actions</h3>
         <div className="grid grid-cols-2 gap-4 max-w-md mx-auto">
           <Button
-            variant={canClockIn ? 'primary' : 'ghost'}
+            variant="primary"
             size="lg"
             disabled={!canClockIn || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('IN')}
@@ -136,7 +136,7 @@ export function ClockPage() {
             Clock In
           </Button>
           <Button
-            variant={canClockOut ? 'danger' : 'ghost'}
+            variant="danger"
             size="lg"
             disabled={!canClockOut || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('OUT')}
@@ -145,7 +145,7 @@ export function ClockPage() {
             Clock Out
           </Button>
           <Button
-            variant={canStartBreak ? 'secondary' : 'ghost'}
+            variant="secondary"
             size="lg"
             disabled={!canStartBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_START')}
@@ -154,7 +154,7 @@ export function ClockPage() {
             Start Break
           </Button>
           <Button
-            variant={canEndBreak ? 'success' : 'ghost'}
+            variant="success"
             size="lg"
             disabled={!canEndBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_END')}

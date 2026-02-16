@@ -15,10 +15,10 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-aqua-600 text-white hover:bg-aqua-700 active:bg-aqua-700',
+  primary: 'bg-teal-600 text-white hover:bg-teal-700 active:bg-teal-800',
   secondary: 'bg-slate-200 text-slate-700 hover:bg-slate-300 active:bg-slate-400',
-  danger: 'border border-coral-500 text-coral-500 hover:bg-coral-50 active:bg-coral-100',
-  success: 'bg-green-500 text-white hover:bg-green-600 active:bg-green-700',
+  danger: 'bg-red-600 text-white hover:bg-red-700 active:bg-red-800',
+  success: 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800',
   ghost: 'bg-transparent text-slate-700 hover:bg-slate-100'
 };
 

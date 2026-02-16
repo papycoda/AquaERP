@@ -55,7 +55,7 @@ export function ManagerExceptionsPage() {
     try {
       await resolveException.mutateAsync({
         id: selectedException.id,
-        data: { note: resolutionNote || undefined }
+        note: resolutionNote
       });
       toast.success('Exception resolved');
       setShowResolveModal(false);

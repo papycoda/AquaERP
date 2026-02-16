@@ -19,8 +19,8 @@ export interface EmployeeProfile {
   legal_entity_name?: string;
   department?: string;
   department_name?: string;
-  manager?: string;
-  manager_name?: string;
+  manager?: string | null;
+  manager_name?: string | null;
   role: UserRole;
   is_active: boolean;
   created_at: string;

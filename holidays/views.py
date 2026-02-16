@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from .models import Holiday
 from .serializers import HolidaySerializer, HolidayOverrideSerializer
-from core.permissions import IsOrgAdmin
+from core.permissions import IsOrgAdmin, get_fresh_employee_profile
 
 
 class HolidayListView(generics.ListAPIView):
@@ -13,14 +13,14 @@ class HolidayListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = HolidaySerializer
-    pagination_class = None
-
     @extend_schema(
         summary='List holidays',
         description='Retrieve holidays for the organization, optionally filtered by year'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return Holiday.objects.none()
         queryset = Holiday.objects.filter(org=employee.org)
 
         year = self.request.query_params.get('year')
@@ -46,7 +46,9 @@ class HolidayDetailView(generics.RetrieveAPIView):
         description='Retrieve specific holiday by ID'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return Holiday.objects.none()
         return Holiday.objects.filter(org=employee.org)
 
 
@@ -65,7 +67,12 @@ class HolidayOverrideView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        employee = request.user.employee_profile
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return Response(
+                {'error': 'You are not authorized to override holidays'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         org = employee.org
 
         # Check if holiday already exists

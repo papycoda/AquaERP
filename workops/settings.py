@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'leave',
     'holidays',
     'exceptions',
+    'hr',
     'audit',
 ]
 

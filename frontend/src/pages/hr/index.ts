@@ -2,4 +2,10 @@ export { HRDashboardPage } from './HRDashboardPage';
 export { HRPeoplePage } from './HRPeoplePage';
 export { HRLeaveRequestsPage } from './HRLeaveRequestsPage';
 export { HRLeaveBalancesPage } from './HRLeaveBalancesPage';
-
+export { HRLeavePoliciesPage } from './HRLeavePoliciesPage';
+export { HRWorkClientsPage } from './HRWorkClientsPage';
+export { HRWorkProjectsPage } from './HRWorkProjectsPage';
+export { HRWorkAssignmentsPage } from './HRWorkAssignmentsPage';
+export { HRHolidaysPage } from './HRHolidaysPage';
+export { HRSettingsPage } from './HRSettingsPage';
+export { HRReportsPage } from './HRReportsPage';

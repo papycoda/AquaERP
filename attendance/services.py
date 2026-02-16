@@ -463,3 +463,41 @@ def compute_daily_attendance(employee, date):
         'flags': flags,
         'status': day_status
     }
+
+
+def get_attendance_summary(org_id, employee_id, date):
+    """
+    Get attendance summary for an employee on a specific date.
+    Returns a dict with attendance info including first/last clock times.
+    """
+    from core.models import EmployeeProfile
+
+    try:
+        employee = EmployeeProfile.objects.get(id=employee_id, org_id=org_id)
+    except EmployeeProfile.DoesNotExist:
+        return None
+
+    summary = compute_daily_attendance(employee, date)
+
+    # Get first IN and last OUT times
+    start_utc, end_utc = _local_day_bounds_utc(date)
+    events = AttendanceEvent.objects.filter(
+        employee=employee,
+        server_ts__gte=start_utc,
+        server_ts__lt=end_utc
+    ).order_by('server_ts')
+
+    first_in = None
+    last_out = None
+
+    for event in events:
+        if event.type == AttendanceEvent.Type.IN and first_in is None:
+            first_in = event.server_ts
+        if event.type == AttendanceEvent.Type.OUT:
+            last_out = event.server_ts
+
+    summary['first_in_at'] = first_in
+    summary['last_out_at'] = last_out
+
+    return summary
+

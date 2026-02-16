@@ -1,5 +1,21 @@
 from rest_framework import permissions
 
+from .models import EmployeeProfile
+
+
+def get_fresh_employee_profile(user):
+    """
+    Fetch a fresh EmployeeProfile from DB to avoid stale cached user.employee_profile
+    instances held on long-lived User objects (common in tests with force_authenticate).
+    """
+    if not user or not user.is_authenticated:
+        return None
+
+    try:
+        return EmployeeProfile.objects.select_related('org', 'manager').get(user_id=user.id)
+    except EmployeeProfile.DoesNotExist:
+        return None
+
 
 class IsOrgMember(permissions.BasePermission):
     """
@@ -10,7 +26,7 @@ class IsOrgMember(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = getattr(request.user, 'employee_profile', None)
+        employee = get_fresh_employee_profile(request.user)
         if not employee:
             return False
 
@@ -29,7 +45,7 @@ class IsEmployeeSelfOrManagerOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        current_employee = getattr(request.user, 'employee_profile', None)
+        current_employee = get_fresh_employee_profile(request.user)
         if not current_employee:
             return False
 
@@ -68,7 +84,7 @@ class IsManagerOfEmployee(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        current_employee = getattr(request.user, 'employee_profile', None)
+        current_employee = get_fresh_employee_profile(request.user)
         if not current_employee:
             return False
 
@@ -98,7 +114,7 @@ class IsManagerOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = getattr(request.user, 'employee_profile', None)
+        employee = get_fresh_employee_profile(request.user)
         if not employee:
             return False
 
@@ -114,7 +130,7 @@ class IsOrgAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = getattr(request.user, 'employee_profile', None)
+        employee = get_fresh_employee_profile(request.user)
         if not employee:
             return False
 
