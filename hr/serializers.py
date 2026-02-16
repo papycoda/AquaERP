@@ -10,7 +10,7 @@ from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer
 
 class HRPeopleSerializer(serializers.ModelSerializer):
     """Extended serializer for HR people directory with additional fields."""
-    id = serializers.UUIDField(source='user.id', read_only=True)
+    user = UserSerializer(read_only=True)
     user_id = serializers.UUIDField(source='user.id', read_only=True)
     first_name = serializers.CharField(source='user.first_name')
     last_name = serializers.CharField(source='user.last_name')
@@ -27,7 +27,7 @@ class HRPeopleSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeProfile
         fields = [
-            'id', 'user_id', 'first_name', 'last_name', 'email', 'full_name',
+            'id', 'user', 'user_id', 'first_name', 'last_name', 'email', 'full_name',
             'employee_id', 'department', 'department_name', 'primary_legal_entity',
             'legal_entity_name', 'manager', 'manager_id', 'manager_name', 'role',
             'is_active', 'status', 'avatar_url', 'created_at', 'updated_at'

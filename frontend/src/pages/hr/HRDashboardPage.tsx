@@ -2,11 +2,12 @@
  * HR Dashboard (ADMIN-only)
  */
 
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useHrLeaveRequests, useHrOpenExceptions, useHrPeople } from '../../hooks';
 import { Card, NotAvailableBanner, StatCard, Skeleton } from '../../components/common';
 
 export function HRDashboardPage() {
+  const navigate = useNavigate();
   const people = useHrPeople();
   const leaveRequests = useHrLeaveRequests();
   const openExceptions = useHrOpenExceptions();
@@ -39,10 +40,10 @@ export function HRDashboardPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-4">
-        <StatCard label="Staff Count" value={staffCount} icon="PE" color="blue" />
-        <StatCard label="Active Assignments" value="—" icon="ASG" color="green" />
-        <StatCard label="Leave Requests (Pending)" value={pendingLeaveCount} icon="LV" color="yellow" />
-        <StatCard label="Open Exceptions" value={openExceptionsCount} icon="EX" color="red" />
+        <StatCard label="Staff Count" value={staffCount} icon="PE" color="blue" onClick={() => navigate('/app/hr/people')} />
+        <StatCard label="Active Assignments" value="—" icon="ASG" color="green" onClick={() => navigate('/app/hr/work/assignments')} />
+        <StatCard label="Leave Requests (Pending)" value={pendingLeaveCount} icon="LV" color="yellow" onClick={() => navigate('/app/hr/leave/requests')} />
+        <StatCard label="Open Exceptions" value={openExceptionsCount} icon="EX" color="red" onClick={() => navigate('/app/manager/exceptions')} />
       </div>
 
       <Card title="Shortcuts" subtitle="Jump to common HR screens">
