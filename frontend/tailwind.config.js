@@ -7,18 +7,28 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
+        aqua: {
+          50: '#f0f9f9',
+          100: '#d9f2f1',
+          500: '#14b8a6',
+          600: '#0d9488', // Primary Brand Color
+          700: '#0f766e',
+        },
+        slate: {
+          900: '#1e293b', // Sidebar & Headers
+          950: '#0f172a',
+        },
+        coral: {
+          500: '#f43f5e', // Destructive Actions
+          600: '#e11d48',
         }
+      },
+      borderRadius: {
+        'xl': '12px',
+        '2xl': '16px',
+      },
+      boxShadow: {
+        'soft': '0 2px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
       }
     },
   },

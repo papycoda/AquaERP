@@ -14,6 +14,9 @@ export const EXCEPTION_CODE_LABELS: Record<ExceptionCode, string> = {
   WORKLOG_GT_ATTENDANCE: 'Worklog Exceeds Attendance',
   OUT_WITHOUT_IN: 'Clock Out Without In',
   BREAK_END_WITHOUT_START: 'Break End Without Start',
+  BREAK_OVERLAP: 'Break Overlap',
+  BURST_EVENTS: 'Burst Events',
+  OFFLINE_CLOCK: 'Offline Clock Event',
   OFFLINE_SYNC_BURST: 'Offline Sync Burst'
 };
 

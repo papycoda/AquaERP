@@ -18,6 +18,7 @@ export const queryKeys = {
 
   // Timesheets
   currentTimesheet: ['timesheets', 'current'] as const,
+  submittedTimesheets: (weekStart?: string) => ['timesheets', 'submitted', weekStart || 'all'] as const,
   timesheet: (id: string) => ['timesheets', id] as const,
 
   // Leave
@@ -28,5 +29,15 @@ export const queryKeys = {
 
   // Exceptions
   exceptions: (status?: string) => ['exceptions', status] as const,
-  exception: (id: string) => ['exceptions', id] as const
+  exception: (id: string) => ['exceptions', id] as const,
+
+  // HR
+  hrPeople: ['hr', 'people'] as const,
+  hrLeaveRequests: ['hr', 'leave', 'requests'] as const,
+  hrLeaveBalances: ['hr', 'leave', 'balances'] as const,
+  hrLeaveTypes: ['hr', 'leave', 'types'] as const,
+  hrClients: ['hr', 'work', 'clients'] as const,
+  hrProjects: ['hr', 'work', 'projects'] as const,
+  hrHolidays: (year?: number) => ['hr', 'holidays', year ?? 'all'] as const,
+  hrOpenExceptions: ['hr', 'exceptions', 'open'] as const
 };

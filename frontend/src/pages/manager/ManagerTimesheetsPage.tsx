@@ -3,39 +3,42 @@
  */
 
 import { useState } from 'react';
-import { useLeaveRequests, useApproveTimesheet, useRejectTimesheet, useBulkApproveTimesheets, useWeekPicker } from '../../hooks';
-import { formatDate, formatMinutes, toApiDate } from '../../utils/format';
+import {
+  useSubmittedTimesheets,
+  useApproveTimesheet,
+  useRejectTimesheet,
+  useBulkApproveTimesheets,
+  useWeekPicker
+} from '../../hooks';
+import { formatDate, formatMinutes } from '../../utils/format';
 import { Card, Button, Modal, Textarea, Skeleton, TimesheetStatusBadge } from '../../components/common';
 import { getApiError } from '../../api/client';
 import { useToast } from '../../components/common/Toast';
+import type { Timesheet } from '../../types';
 
-// This is a simplified implementation - in production, use a dedicated timesheets endpoint
 export function ManagerTimesheetsPage() {
   const { currentWeek, goToPreviousWeek, goToNextWeek, goToToday, isCurrentWeek, weekStartString } = useWeekPicker();
-  const { data: requests, isLoading } = useLeaveRequests();
+  const { data: submittedTimesheets, isLoading, refetch } = useSubmittedTimesheets(weekStartString);
   const approveTimesheet = useApproveTimesheet();
   const rejectTimesheet = useRejectTimesheet();
   const bulkApprove = useBulkApproveTimesheets();
   const toast = useToast();
 
-  const [selectedTimesheet, setSelectedTimesheet] = useState<any>(null);
+  const [selectedTimesheet, setSelectedTimesheet] = useState<Timesheet | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
-
-  // Filter for timesheets (this is a simplified version using leave requests as placeholder)
-  // In production, you'd have a dedicated endpoint for submitted timesheets
-  const submittedTimesheets = requests?.filter((r: any) => r.status === 'SUBMITTED') || [];
 
   const handleApprove = async (id: string) => {
     try {
       await approveTimesheet.mutateAsync(id);
       toast.success('Timesheet approved');
-    } catch (error: any) {
+      refetch();
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
 
-  const handleRejectClick = (timesheet: any) => {
+  const handleRejectClick = (timesheet: Timesheet) => {
     setSelectedTimesheet(timesheet);
     setRejectReason('');
     setShowRejectModal(true);
@@ -50,60 +53,75 @@ export function ManagerTimesheetsPage() {
       setShowRejectModal(false);
       setSelectedTimesheet(null);
       setRejectReason('');
-    } catch (error: any) {
+      refetch();
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
 
   const handleBulkApprove = async () => {
     try {
-      const result: any = await bulkApprove.mutateAsync(weekStartString);
+      const result = await bulkApprove.mutateAsync(weekStartString);
       toast.success(`Approved ${result.approved_count} timesheets`);
-    } catch (error: any) {
+      refetch();
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header with Bulk Action */}
       <Card>
         <div className="flex items-center justify-between">
-          <div>
+          <Button variant="ghost" onClick={goToPreviousWeek}>
+            Previous
+          </Button>
+
+          <div className="text-center">
             <h2 className="text-lg font-semibold">Submitted Timesheets</h2>
-            <p className="text-sm text-gray-500 mt-1">
-              Week of {formatDate(currentWeek)}
-            </p>
+            <p className="mt-1 text-sm text-gray-500">Week of {formatDate(currentWeek)}</p>
+            {!isCurrentWeek ? (
+              <button onClick={goToToday} className="mt-1 text-sm text-primary-600 hover:underline">
+                Go to current week
+              </button>
+            ) : null}
           </div>
+
+          <Button variant="ghost" onClick={goToNextWeek} disabled={isCurrentWeek}>
+            Next
+          </Button>
+        </div>
+
+        <div className="mt-4">
           <Button
             onClick={handleBulkApprove}
-            disabled={submittedTimesheets.length === 0 || bulkApprove.isPending}
+            disabled={!submittedTimesheets?.length || bulkApprove.isPending}
             variant="success"
+            className="w-full"
           >
             {bulkApprove.isPending ? 'Approving...' : 'Bulk Approve Clean'}
           </Button>
         </div>
       </Card>
 
-      {/* Timesheets List */}
       {isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : submittedTimesheets.length > 0 ? (
+      ) : submittedTimesheets && submittedTimesheets.length > 0 ? (
         <div className="space-y-3">
-          {submittedTimesheets.map((timesheet: any) => (
+          {submittedTimesheets.map((timesheet) => (
             <Card key={timesheet.id}>
-              <div className="flex items-start justify-between mb-3">
+              <div className="mb-3 flex items-start justify-between">
                 <div>
-                  <h3 className="font-semibold">{timesheet.employee_name}</h3>
-                  <p className="text-sm text-gray-500">Week of {formatDate(timesheet.start_date)}</p>
+                  <h3 className="font-semibold">{timesheet.employee_name || 'Employee'}</h3>
+                  <p className="text-sm text-gray-500">Week of {formatDate(timesheet.week_start)}</p>
                 </div>
                 <TimesheetStatusBadge status={timesheet.status} />
               </div>
 
-              <div className="grid grid-cols-3 gap-4 mb-4">
+              <div className="mb-4 grid grid-cols-3 gap-4">
                 <div>
                   <p className="text-xs text-gray-500">Attendance</p>
                   <p className="font-medium">{formatMinutes(timesheet.total_attendance_minutes || 0)}</p>
@@ -143,18 +161,19 @@ export function ManagerTimesheetsPage() {
         </div>
       ) : (
         <Card>
-          <p className="text-gray-500 text-center py-8">No submitted timesheets for this week.</p>
+          <p className="py-8 text-center text-gray-500">No submitted timesheets for this week.</p>
         </Card>
       )}
 
-      {/* Reject Modal */}
       <Modal
         isOpen={showRejectModal}
         onClose={() => setShowRejectModal(false)}
         title="Reject Timesheet"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setShowRejectModal(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setShowRejectModal(false)}>
+              Cancel
+            </Button>
             <Button
               onClick={handleRejectConfirm}
               disabled={rejectTimesheet.isPending || !rejectReason.trim()}
@@ -167,7 +186,8 @@ export function ManagerTimesheetsPage() {
       >
         <div className="space-y-4">
           <p className="text-gray-600">
-            Please provide a reason for rejecting <strong>{selectedTimesheet?.employee_name}</strong>'s timesheet.
+            Please provide a reason for rejecting <strong>{selectedTimesheet?.employee_name || 'this employee'}</strong>
+            's timesheet.
           </p>
           <Textarea
             label="Rejection Reason"

@@ -126,13 +126,23 @@ class EndToEndEndpointTests(APITestCase):
             last_name='User',
             is_staff=is_staff,
         )
-        profile = EmployeeProfile.objects.create(
-            org=org,
-            user=user,
-            primary_legal_entity=entity,
-            department=department,
-            manager=manager,
-            role=role,
+        profile = EmployeeProfile.objects.get(user=user)
+        profile.org = org
+        profile.primary_legal_entity = entity
+        profile.department = department
+        profile.manager = manager
+        profile.role = role
+        profile.is_active = True
+        profile.save(
+            update_fields=[
+                'org',
+                'primary_legal_entity',
+                'department',
+                'manager',
+                'role',
+                'is_active',
+                'updated_at',
+            ]
         )
         return user, profile
 
@@ -241,6 +251,73 @@ class EndToEndEndpointTests(APITestCase):
 
         invalid = self.client.post('/api/auth/login/', {'email': 'employee@orga.com', 'password': 'wrong'}, format='json')
         self.assertEqual(invalid.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_auth_login_superuser_without_profile_auto_provisions_admin_profile(self):
+        superuser = self.user_model.objects.create_superuser(
+            email='root@orga.com',
+            password='StrongPass123!',
+            first_name='Root',
+            last_name='Admin',
+        )
+        self.assertTrue(EmployeeProfile.objects.filter(user=superuser).exists())
+        self.assertTrue(EmployeeProfile.objects.filter(user=superuser, role=EmployeeProfile.Role.ADMIN).exists())
+
+        login = self.client.post('/api/auth/login/', {'email': 'root@orga.com', 'password': 'StrongPass123!'}, format='json')
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        self.assertEqual(login.data['user']['employee_profile']['role'], EmployeeProfile.Role.ADMIN)
+        self.assertTrue(EmployeeProfile.objects.filter(user=superuser, role=EmployeeProfile.Role.ADMIN).exists())
+
+    def test_auth_login_non_superuser_is_auto_profiled(self):
+        orphan_user = self.user_model.objects.create_user(
+            email='orphan@orga.com',
+            password='StrongPass123!',
+            first_name='Orphan',
+            last_name='User',
+        )
+        self.assertTrue(EmployeeProfile.objects.filter(user=orphan_user).exists())
+        self.assertTrue(EmployeeProfile.objects.filter(user=orphan_user, role=EmployeeProfile.Role.EMPLOYEE).exists())
+
+        login = self.client.post('/api/auth/login/', {'email': 'orphan@orga.com', 'password': 'StrongPass123!'}, format='json')
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        self.assertEqual(login.data['user']['employee_profile']['role'], EmployeeProfile.Role.EMPLOYEE)
+
+    def test_new_user_defaults_to_main_org_and_jobs_assignment(self):
+        new_user = self.user_model.objects.create_user(
+            email='newhire@orga.com',
+            password='StrongPass123!',
+            first_name='New',
+            last_name='Hire',
+        )
+        profile = EmployeeProfile.objects.select_related('org', 'primary_legal_entity').get(user=new_user)
+
+        self.assertEqual(profile.org, self.org)
+        self.assertEqual(profile.primary_legal_entity.code, 'MAIN')
+
+        assignment = (
+            Assignment.objects.select_related('org', 'client', 'project', 'legal_entity')
+            .filter(employee=profile, is_active=True, project__name='Jobs')
+            .first()
+        )
+        self.assertIsNotNone(assignment)
+        self.assertEqual(assignment.org, self.org)
+        self.assertEqual(assignment.client.name, 'Internal')
+        self.assertEqual(assignment.project.name, 'Jobs')
+        self.assertEqual(assignment.legal_entity, profile.primary_legal_entity)
+
+    def test_auth_me_superuser_without_profile_auto_provisions_admin_profile(self):
+        superuser = self.user_model.objects.create_superuser(
+            email='root2@orga.com',
+            password='StrongPass123!',
+            first_name='Root',
+            last_name='Two',
+        )
+        token, _ = Token.objects.get_or_create(user=superuser)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+        me = self.client.get('/api/auth/me/')
+        self.assertEqual(me.status_code, status.HTTP_200_OK)
+        self.assertEqual(me.data['employee_profile']['role'], EmployeeProfile.Role.ADMIN)
+        self.assertTrue(EmployeeProfile.objects.filter(user=superuser, role=EmployeeProfile.Role.ADMIN).exists())
 
     def test_context_endpoints_org_scope_and_filters(self):
         self.auth_as(self.employee_user)
@@ -440,6 +517,46 @@ class EndToEndEndpointTests(APITestCase):
         )
         not_found = self.client.post(f'/api/timesheets/{outsider_ts.id}/approve/')
         self.assertEqual(not_found.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_manager_submitted_timesheet_list_returns_only_direct_reports(self):
+        week_start = get_week_start(date.today())
+        own_report_ts = Timesheet.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            week_start=week_start,
+            status=Timesheet.Status.SUBMITTED,
+        )
+
+        other_manager_user, other_manager_profile = self._create_profile(
+            email='othermanager@orga.com',
+            first='OtherManager',
+            role=EmployeeProfile.Role.MANAGER,
+            manager=None,
+            entity=self.main,
+            is_staff=True,
+        )
+        other_employee_user, other_employee_profile = self._create_profile(
+            email='otheremployee@orga.com',
+            first='OtherEmployee',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=other_manager_profile,
+            entity=self.sub,
+        )
+        other_report_ts = Timesheet.objects.create(
+            org=self.org,
+            employee=other_employee_profile,
+            week_start=week_start,
+            status=Timesheet.Status.SUBMITTED,
+        )
+
+        self.auth_as(self.manager_user)
+        response = self.client.get(f'/api/timesheets/submitted/?week_start={week_start.isoformat()}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = response.data['results'] if isinstance(response.data, dict) and 'results' in response.data else response.data
+        returned_ids = {item['id'] for item in payload}
+
+        self.assertIn(str(own_report_ts.id), returned_ids)
+        self.assertNotIn(str(other_report_ts.id), returned_ids)
 
     def test_exception_detail_and_resolve_security(self):
         event = AttendanceEvent.objects.create(

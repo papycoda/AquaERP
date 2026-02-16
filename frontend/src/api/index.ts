@@ -23,6 +23,17 @@ import type {
   ExceptionResolve
 } from '../types';
 
+type PaginatedResponse<T> = {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+};
+
+function unwrapList<T>(payload: T[] | PaginatedResponse<T>): T[] {
+  return Array.isArray(payload) ? payload : payload.results;
+}
+
 // Auth APIs
 export const authApi = {
   login: async (email: string, password: string) => {
@@ -44,8 +55,8 @@ export const authApi = {
 // Assignment APIs
 export const assignmentApi = {
   getActive: async () => {
-    const response = await api.get<Assignment[]>('/assignments/active/');
-    return response.data;
+    const response = await api.get<Assignment[] | PaginatedResponse<Assignment>>('/assignments/active/');
+    return unwrapList(response.data);
   }
 };
 
@@ -92,6 +103,12 @@ export const timesheetApi = {
     return response.data;
   },
 
+  getSubmitted: async (week_start?: string) => {
+    const query = week_start ? `?week_start=${encodeURIComponent(week_start)}` : '';
+    const response = await api.get<Timesheet[] | PaginatedResponse<Timesheet>>(`/timesheets/submitted/${query}`);
+    return unwrapList(response.data);
+  },
+
   submit: async (id: string) => {
     const response = await api.post<Timesheet>(`/timesheets/${id}/submit/`);
     return response.data;
@@ -119,18 +136,18 @@ export const timesheetApi = {
 // Leave APIs
 export const leaveApi = {
   getTypes: async () => {
-    const response = await api.get<LeaveType[]>('/leave/types/');
-    return response.data;
+    const response = await api.get<LeaveType[] | PaginatedResponse<LeaveType>>('/leave/types/');
+    return unwrapList(response.data);
   },
 
   getBalances: async () => {
-    const response = await api.get<LeaveBalance[]>('/leave/balances/');
-    return response.data;
+    const response = await api.get<LeaveBalance[] | PaginatedResponse<LeaveBalance>>('/leave/balances/');
+    return unwrapList(response.data);
   },
 
   getRequests: async () => {
-    const response = await api.get<LeaveRequest[]>('/leave/requests/');
-    return response.data;
+    const response = await api.get<LeaveRequest[] | PaginatedResponse<LeaveRequest>>('/leave/requests/');
+    return unwrapList(response.data);
   },
 
   getRequest: async (id: string) => {
@@ -158,8 +175,8 @@ export const leaveApi = {
 export const exceptionApi = {
   list: async (status?: string) => {
     const url = status ? `/exceptions/?status=${status}` : '/exceptions/';
-    const response = await api.get<ExceptionFlag[]>(url);
-    return response.data;
+    const response = await api.get<ExceptionFlag[] | PaginatedResponse<ExceptionFlag>>(url);
+    return unwrapList(response.data);
   },
 
   getById: async (id: string) => {

@@ -6,6 +6,7 @@ from rest_framework.throttling import AnonRateThrottle
 from drf_spectacular.utils import extend_schema
 from django.contrib.auth import authenticate
 from .models import Client, Project, ClientSite, Assignment
+from .auth_provisioning import ensure_user_employee_profile
 from .serializers import (
     UserSerializer, CurrentUserSerializer, AssignmentDetailSerializer,
     ClientSerializer, ProjectSerializer, ClientSiteSerializer
@@ -52,6 +53,8 @@ class AuthLoginView(generics.GenericAPIView):
                 status=status.HTTP_403_FORBIDDEN
             )
 
+        ensure_user_employee_profile(user)
+
         token, created = Token.objects.get_or_create(user=user)
         serializer = CurrentUserSerializer(user)
 
@@ -92,6 +95,7 @@ class CurrentUserView(generics.RetrieveAPIView):
         description='Retrieve current authenticated user details'
     )
     def get(self, request):
+        ensure_user_employee_profile(request.user)
         serializer = self.get_serializer(request.user)
         return Response(serializer.data)
 
@@ -102,6 +106,7 @@ class ActiveAssignmentListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = AssignmentDetailSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='Get active assignments',
@@ -122,6 +127,7 @@ class ClientListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List clients',
@@ -138,6 +144,7 @@ class ProjectListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ProjectSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List projects',
@@ -160,6 +167,7 @@ class ClientSiteListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSiteSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List client sites',

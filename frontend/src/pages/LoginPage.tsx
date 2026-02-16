@@ -4,12 +4,12 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { z } from 'zod';
 import { useLogin } from '../hooks';
 import { isManager } from '../utils/auth';
+import { getApiError } from '../api/client';
 import { Card, Input, Button } from '../components/common';
-import { z } from 'zod';
 
-// Zod schema for login validation
 const loginSchema = z.object({
   email: z.string().min(1, 'Email is required').email('Invalid email format'),
   password: z.string().min(1, 'Password is required')
@@ -28,9 +28,7 @@ export function LoginPage() {
     e.preventDefault();
     setErrors({});
 
-    // Validate with Zod
     const result = loginSchema.safeParse({ email, password });
-
     if (!result.success) {
       const fieldErrors: Record<string, string> = {};
       result.error.issues.forEach((issue) => {
@@ -46,33 +44,28 @@ export function LoginPage() {
 
     try {
       await login.mutateAsync({ email, password });
-
-      // Navigate based on role
       if (isManager()) {
         navigate('/app/manager');
       } else {
         navigate('/app/dashboard');
       }
-    } catch (error: any) {
-      const errorMsg = error.response?.data?.error || 'Login failed';
-      setErrors({ password: errorMsg });
+    } catch (error) {
+      setErrors({ password: getApiError(error) || 'Login failed' });
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-md">
-        {/* Logo/Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-primary-600 mb-2">AquaERP</h1>
-          <p className="text-gray-500">Workforce Operations Management</p>
+        <div className="mb-8 text-center">
+          <h1 className="mb-2 text-3xl font-bold text-aqua-600">AquaERP</h1>
+          <p className="text-slate-500">Workforce Operations Management</p>
         </div>
 
-        {/* Login Card */}
         <Card>
-          <h2 className="text-xl font-semibold text-center mb-6">Sign In</h2>
+          <h2 className="mb-6 text-center text-xl font-semibold text-slate-900">Sign In</h2>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <Input
@@ -93,7 +86,7 @@ export function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={errors.password}
-              placeholder="••••••••••"
+              placeholder="**********"
               required
             />
 
@@ -108,9 +101,7 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <p className="text-center text-sm text-gray-500 mt-4">
-            Contact your administrator if you need access.
-          </p>
+          <p className="mt-4 text-center text-sm text-slate-500">Contact your administrator if you need access.</p>
         </Card>
       </div>
     </div>

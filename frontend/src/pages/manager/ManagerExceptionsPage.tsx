@@ -4,28 +4,28 @@
 
 import { useState } from 'react';
 import { useExceptions, useResolveException } from '../../hooks';
-import { getRelativeTime, getExceptionCodeLabel, EXCEPTION_SEVERITY_COLORS } from '../../utils';
+import { getExceptionCodeLabel } from '../../utils';
 import { Card, Button, Modal, Textarea, Skeleton, Badge, SeverityBadge, Select } from '../../components/common';
 import { getApiError } from '../../api/client';
 import { useToast } from '../../components/common/Toast';
-import type { ExceptionCode, ExceptionSeverity } from '../../types';
+import type { ExceptionCode, ExceptionSeverity, ExceptionFlag } from '../../types';
 
 export function ManagerExceptionsPage() {
   const { data: exceptions, isLoading, refetch } = useExceptions('OPEN');
   const resolveException = useResolveException();
   const toast = useToast();
 
-  const [selectedException, setSelectedException] = useState<any>(null);
+  const [selectedException, setSelectedException] = useState<ExceptionFlag | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
   const [showResolveModal, setShowResolveModal] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<ExceptionSeverity | ''>('');
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | ''>('');
 
-  const filteredExceptions = exceptions?.filter((exc: any) => {
-    if (severityFilter && exc.severity !== severityFilter) return false;
-    if (codeFilter && exc.code !== codeFilter) return false;
+  const filteredExceptions = (exceptions || []).filter((exceptionItem) => {
+    if (severityFilter && exceptionItem.severity !== severityFilter) return false;
+    if (codeFilter && exceptionItem.code !== codeFilter) return false;
     return true;
-  }) || [];
+  });
 
   const exceptionCodes: ExceptionCode[] = [
     'GPS_MISSING',
@@ -37,11 +37,14 @@ export function ManagerExceptionsPage() {
     'WORKLOG_GT_ATTENDANCE',
     'OUT_WITHOUT_IN',
     'BREAK_END_WITHOUT_START',
+    'BREAK_OVERLAP',
+    'BURST_EVENTS',
+    'OFFLINE_CLOCK',
     'OFFLINE_SYNC_BURST'
   ];
 
-  const handleResolveClick = (exc: any) => {
-    setSelectedException(exc);
+  const handleResolveClick = (exceptionItem: ExceptionFlag) => {
+    setSelectedException(exceptionItem);
     setResolutionNote('');
     setShowResolveModal(true);
   };
@@ -59,7 +62,7 @@ export function ManagerExceptionsPage() {
       setSelectedException(null);
       setResolutionNote('');
       refetch();
-    } catch (error: any) {
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
@@ -71,7 +74,6 @@ export function ManagerExceptionsPage() {
         <p className="text-gray-500">Review and resolve flagged attendance events</p>
       </div>
 
-      {/* Filters */}
       <Card>
         <div className="grid grid-cols-2 gap-4">
           <Select
@@ -89,15 +91,11 @@ export function ManagerExceptionsPage() {
             label="Filter by Code"
             value={codeFilter}
             onChange={(e) => setCodeFilter(e.target.value as ExceptionCode | '')}
-            options={[
-              { value: '', label: 'All Codes' },
-              ...exceptionCodes.map(code => ({ value: code, label: getExceptionCodeLabel(code) }))
-            ]}
+            options={[{ value: '', label: 'All Codes' }, ...exceptionCodes.map((code) => ({ value: code, label: getExceptionCodeLabel(code) }))]}
           />
         </div>
       </Card>
 
-      {/* Exceptions List */}
       {isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-28 w-full" />
@@ -105,36 +103,33 @@ export function ManagerExceptionsPage() {
         </div>
       ) : filteredExceptions.length > 0 ? (
         <div className="space-y-3">
-          {filteredExceptions.map((exc: any) => (
+          {filteredExceptions.map((exceptionItem) => (
             <Card
-              key={exc.id}
+              key={exceptionItem.id}
               className="border-l-4"
-              style={{ borderLeftColor: exc.severity === 'HIGH' ? '#dc2626' : exc.severity === 'MEDIUM' ? '#f97316' : '#fbbf24' }}
+              style={{
+                borderLeftColor:
+                  exceptionItem.severity === 'HIGH' ? '#dc2626' : exceptionItem.severity === 'MEDIUM' ? '#f97316' : '#fbbf24'
+              }}
             >
-              <div className="flex items-start justify-between mb-3">
+              <div className="mb-3 flex items-start justify-between">
                 <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="font-semibold">{exc.employee_name}</h3>
-                    <SeverityBadge severity={exc.severity} />
+                  <div className="mb-1 flex items-center gap-2">
+                    <h3 className="font-semibold">{exceptionItem.employee_name || 'Employee'}</h3>
+                    <SeverityBadge severity={exceptionItem.severity} />
                   </div>
-                  <p className="text-sm text-gray-500">{getRelativeTime(exc.created_at)}</p>
+                  <p className="text-sm text-gray-500">Entity: {exceptionItem.entity_type || 'ATTENDANCE_EVENT'}</p>
                 </div>
                 <Badge variant="red">OPEN</Badge>
               </div>
 
               <div className="mb-3">
-                <p className="text-sm font-medium text-gray-700">{getExceptionCodeLabel(exc.code)}</p>
-                {exc.description && (
-                  <p className="text-sm text-gray-600 mt-1">{exc.description}</p>
-                )}
+                <p className="text-sm font-medium text-gray-700">{getExceptionCodeLabel(exceptionItem.code)}</p>
+                {exceptionItem.note ? <p className="mt-1 text-sm text-gray-600">{exceptionItem.note}</p> : null}
               </div>
 
               <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  onClick={() => handleResolveClick(exc)}
-                  disabled={resolveException.isPending}
-                >
+                <Button size="sm" onClick={() => handleResolveClick(exceptionItem)} disabled={resolveException.isPending}>
                   Resolve
                 </Button>
               </div>
@@ -143,38 +138,33 @@ export function ManagerExceptionsPage() {
         </div>
       ) : (
         <Card>
-          <p className="text-gray-500 text-center py-8">
+          <p className="py-8 text-center text-gray-500">
             {severityFilter || codeFilter ? 'No exceptions match your filters.' : 'No open exceptions.'}
           </p>
         </Card>
       )}
 
-      {/* Resolve Modal */}
       <Modal
         isOpen={showResolveModal}
         onClose={() => setShowResolveModal(false)}
         title="Resolve Exception"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setShowResolveModal(false)}>Cancel</Button>
-            <Button
-              onClick={handleResolveConfirm}
-              disabled={resolveException.isPending}
-              variant="success"
-            >
+            <Button variant="ghost" onClick={() => setShowResolveModal(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleResolveConfirm} disabled={resolveException.isPending} variant="success">
               {resolveException.isPending ? 'Resolving...' : 'Resolve'}
             </Button>
           </>
         }
       >
         <div className="space-y-4">
-          <div className="bg-gray-50 rounded-lg p-3">
+          <div className="rounded-lg bg-gray-50 p-3">
             <p className="text-sm font-medium text-gray-700">
-              {selectedException?.employee_name} - {getExceptionCodeLabel(selectedException?.code)}
+              {selectedException?.employee_name || 'Employee'} - {selectedException ? getExceptionCodeLabel(selectedException.code) : ''}
             </p>
-            {selectedException?.description && (
-              <p className="text-sm text-gray-600 mt-1">{selectedException.description}</p>
-            )}
+            {selectedException?.note ? <p className="mt-1 text-sm text-gray-600">{selectedException.note}</p> : null}
           </div>
 
           <Textarea

@@ -1,9 +1,9 @@
 /**
- * Manager Route - Role Guard for MANAGER and ADMIN only
+ * Manager Route - Role Guard for MANAGER only
  */
 
 import { Navigate } from 'react-router-dom';
-import { isAuthenticated, isManager, isAdmin } from '../utils/auth';
+import { isAuthenticated, isManager } from '../utils/auth';
 
 interface ManagerRouteProps {
   children: React.ReactNode;
@@ -11,7 +11,7 @@ interface ManagerRouteProps {
 
 export function ManagerRoute({ children }: ManagerRouteProps) {
   const auth = isAuthenticated();
-  const canAccess = isManager() || isAdmin();
+  const canAccess = isManager();
 
   if (!auth) {
     return <Navigate to="/login" replace />;

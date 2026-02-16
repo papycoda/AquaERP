@@ -23,6 +23,7 @@ class LeaveTypeListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = LeaveTypeSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List leave types',
@@ -39,6 +40,7 @@ class LeaveBalanceListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = LeaveBalanceSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List leave balances',
@@ -58,6 +60,7 @@ class LeaveRequestListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = LeaveRequestSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List leave requests',

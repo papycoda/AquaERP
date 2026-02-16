@@ -8,7 +8,7 @@ import { formatDate, formatFullDate, getRelativeTime } from '../../utils/format'
 import { Card, Button, Modal, Textarea, Skeleton, LeaveRequestStatusBadge } from '../../components/common';
 import { getApiError } from '../../api/client';
 import { useToast } from '../../components/common/Toast';
-import type { LeaveRequestStatus } from '../../types';
+import type { LeaveRequest, LeaveRequestStatus } from '../../types';
 
 export function ManagerLeavePage() {
   const { data: requests, isLoading, refetch } = useLeaveRequests();
@@ -16,26 +16,25 @@ export function ManagerLeavePage() {
   const rejectRequest = useRejectLeaveRequest();
   const toast = useToast();
 
-  const [selectedRequest, setSelectedRequest] = useState<any>(null);
+  const [selectedRequest, setSelectedRequest] = useState<LeaveRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
 
-  // Only show pending requests for action
-  const pendingRequests = requests?.filter((r: any) => r.status === 'PENDING') || [];
-  const pastRequests = requests?.filter((r: any) => r.status !== 'PENDING') || [];
+  const pendingRequests = (requests || []).filter((requestItem) => requestItem.status === 'PENDING');
+  const pastRequests = (requests || []).filter((requestItem) => requestItem.status !== 'PENDING');
 
   const handleApprove = async (id: string) => {
     try {
       await approveRequest.mutateAsync(id);
       toast.success('Leave request approved');
       refetch();
-    } catch (error: any) {
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
 
-  const handleRejectClick = (request: any) => {
-    setSelectedRequest(request);
+  const handleRejectClick = (requestItem: LeaveRequest) => {
+    setSelectedRequest(requestItem);
     setRejectReason('');
     setShowRejectModal(true);
   };
@@ -50,7 +49,7 @@ export function ManagerLeavePage() {
       setSelectedRequest(null);
       setRejectReason('');
       refetch();
-    } catch (error: any) {
+    } catch (error) {
       toast.error(getApiError(error));
     }
   };
@@ -62,43 +61,45 @@ export function ManagerLeavePage() {
         <p className="text-gray-500">Review and approve or reject leave requests</p>
       </div>
 
-      {/* Pending Requests */}
-      <Card title={`Pending Requests (${pendingRequests.length})`} className={pendingRequests.length > 0 ? 'bg-yellow-50 border-yellow-200' : ''}>
+      <Card
+        title={`Pending Requests (${pendingRequests.length})`}
+        className={pendingRequests.length > 0 ? 'border-yellow-200 bg-yellow-50' : ''}
+      >
         {isLoading ? (
           <Skeleton className="h-32 w-full" />
         ) : pendingRequests.length > 0 ? (
           <div className="space-y-3">
-            {pendingRequests.map((request: any) => (
-              <div key={request.id} className="bg-white rounded-lg p-4">
-                <div className="flex items-start justify-between mb-3">
+            {pendingRequests.map((requestItem) => (
+              <div key={requestItem.id} className="rounded-lg bg-white p-4">
+                <div className="mb-3 flex items-start justify-between">
                   <div>
-                    <h3 className="font-semibold">{request.employee_name}</h3>
-                    <p className="text-sm text-gray-500">{request.leave_type_name || request.leave_type}</p>
+                    <h3 className="font-semibold">{requestItem.employee_name || 'Employee'}</h3>
+                    <p className="text-sm text-gray-500">{requestItem.leave_type_name || requestItem.leave_type}</p>
                   </div>
-                  <LeaveRequestStatusBadge status={request.status as LeaveRequestStatus} />
+                  <LeaveRequestStatusBadge status={requestItem.status as LeaveRequestStatus} />
                 </div>
 
                 <div className="mb-3">
                   <p className="text-sm text-gray-600">
-                    <strong>Dates:</strong> {formatFullDate(request.start_date)} - {formatFullDate(request.end_date)}
+                    <strong>Dates:</strong> {formatFullDate(requestItem.start_date)} - {formatFullDate(requestItem.end_date)}
                   </p>
                   <p className="text-sm text-gray-600">
-                    <strong>Duration:</strong> {request.working_days} working day{request.working_days !== 1 ? 's' : ''}
+                    <strong>Duration:</strong> {requestItem.working_days} working day{requestItem.working_days !== 1 ? 's' : ''}
                   </p>
-                  {request.reason && (
-                    <p className="text-sm text-gray-600 mt-1">
-                      <strong>Reason:</strong> {request.reason}
+                  {requestItem.reason ? (
+                    <p className="mt-1 text-sm text-gray-600">
+                      <strong>Reason:</strong> {requestItem.reason}
                     </p>
-                  )}
-                  <p className="text-xs text-gray-400 mt-2">
-                    Requested {getRelativeTime(request.created_at)}
-                  </p>
+                  ) : null}
+                  {requestItem.created_at ? (
+                    <p className="mt-2 text-xs text-gray-400">Requested {getRelativeTime(requestItem.created_at)}</p>
+                  ) : null}
                 </div>
 
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    onClick={() => handleApprove(request.id)}
+                    onClick={() => handleApprove(requestItem.id)}
                     disabled={approveRequest.isPending}
                     variant="success"
                   >
@@ -106,7 +107,7 @@ export function ManagerLeavePage() {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => handleRejectClick(request)}
+                    onClick={() => handleRejectClick(requestItem)}
                     disabled={rejectRequest.isPending}
                     variant="danger"
                   >
@@ -117,49 +118,45 @@ export function ManagerLeavePage() {
             ))}
           </div>
         ) : (
-          <p className="text-gray-500 text-center py-4">No pending leave requests</p>
+          <p className="py-4 text-center text-gray-500">No pending leave requests</p>
         )}
       </Card>
 
-      {/* Past Requests */}
-      {pastRequests.length > 0 && (
+      {pastRequests.length > 0 ? (
         <Card title="Past Decisions">
           <div className="space-y-3">
-            {pastRequests.slice(0, 10).map((request: any) => (
-              <div key={request.id} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+            {pastRequests.slice(0, 10).map((requestItem) => (
+              <div key={requestItem.id} className="flex items-center justify-between border-b border-gray-100 py-2 last:border-0">
                 <div className="flex-1">
-                  <p className="font-medium">{request.employee_name}</p>
-                  <p className="text-sm text-gray-500 ml-3">
-                    {request.leave_type_name} • {formatDate(request.start_date)}
+                  <p className="font-medium">{requestItem.employee_name || 'Employee'}</p>
+                  <p className="ml-3 text-sm text-gray-500">
+                    {requestItem.leave_type_name || requestItem.leave_type} - {formatDate(requestItem.start_date)}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <LeaveRequestStatusBadge status={request.status as LeaveRequestStatus} />
-                  {request.rejection_reason && (
-                    <span className="text-sm text-red-600" title={request.rejection_reason}>
+                  <LeaveRequestStatusBadge status={requestItem.status as LeaveRequestStatus} />
+                  {requestItem.rejection_reason ? (
+                    <span className="text-sm text-red-600" title={requestItem.rejection_reason}>
                       Has reason
                     </span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             ))}
           </div>
         </Card>
-      )}
+      ) : null}
 
-      {/* Reject Modal */}
       <Modal
         isOpen={showRejectModal}
         onClose={() => setShowRejectModal(false)}
         title="Reject Leave Request"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setShowRejectModal(false)}>Cancel</Button>
-            <Button
-              onClick={handleRejectConfirm}
-              disabled={rejectRequest.isPending || !rejectReason.trim()}
-              variant="danger"
-            >
+            <Button variant="ghost" onClick={() => setShowRejectModal(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleRejectConfirm} disabled={rejectRequest.isPending || !rejectReason.trim()} variant="danger">
               {rejectRequest.isPending ? 'Rejecting...' : 'Reject'}
             </Button>
           </>
@@ -167,16 +164,25 @@ export function ManagerLeavePage() {
       >
         <div className="space-y-4">
           <p className="text-gray-600">
-            Please provide a reason for rejecting <strong>{selectedRequest?.employee_name}</strong>'s leave request.
+            Please provide a reason for rejecting <strong>{selectedRequest?.employee_name || 'this employee'}</strong>'s leave request.
           </p>
 
-          <div className="bg-gray-50 rounded-lg p-3 text-sm">
-            <p><strong>Type:</strong> {selectedRequest?.leave_type_name}</p>
-            <p><strong>Dates:</strong> {formatFullDate(selectedRequest?.start_date)} - {formatFullDate(selectedRequest?.end_date)}</p>
-            <p><strong>Duration:</strong> {selectedRequest?.working_days} days</p>
-            {selectedRequest?.reason && (
-              <p className="mt-2"><strong>Reason:</strong> {selectedRequest.reason}</p>
-            )}
+          <div className="rounded-lg bg-gray-50 p-3 text-sm">
+            <p>
+              <strong>Type:</strong> {selectedRequest?.leave_type_name || selectedRequest?.leave_type}
+            </p>
+            <p>
+              <strong>Dates:</strong> {selectedRequest ? formatFullDate(selectedRequest.start_date) : ''} -{' '}
+              {selectedRequest ? formatFullDate(selectedRequest.end_date) : ''}
+            </p>
+            <p>
+              <strong>Duration:</strong> {selectedRequest?.working_days || 0} days
+            </p>
+            {selectedRequest?.reason ? (
+              <p className="mt-2">
+                <strong>Reason:</strong> {selectedRequest.reason}
+              </p>
+            ) : null}
           </div>
 
           <Textarea

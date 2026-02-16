@@ -14,6 +14,7 @@ class ExceptionListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ExceptionFlagSerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List exceptions',

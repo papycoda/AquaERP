@@ -3,7 +3,6 @@
  */
 
 import { ReactNode, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 interface ModalProps {
   isOpen: boolean;
@@ -22,8 +21,6 @@ const sizeClasses = {
 };
 
 export function Modal({ isOpen, onClose, title, children, footer, size = 'md' }: ModalProps) {
-  const navigate = useNavigate();
-
   // Close on escape key
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {

@@ -3,11 +3,13 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from django.utils import timezone
+from datetime import datetime
 from .models import Timesheet
 from .serializers import TimesheetSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
 from core.permissions import IsManagerOrAdmin
 from audit.services import log_action
+from core.models import EmployeeProfile
 
 
 class CurrentTimesheetView(generics.GenericAPIView):
@@ -31,6 +33,39 @@ class CurrentTimesheetView(generics.GenericAPIView):
         serializer = TimesheetSerializer(timesheet)
 
         return Response(serializer.data)
+
+
+class ManagerSubmittedTimesheetListView(generics.ListAPIView):
+    """
+    List submitted timesheets for a manager's direct reports.
+    """
+
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = TimesheetSerializer
+
+    @extend_schema(
+        summary='List submitted timesheets for manager',
+        description='Retrieve submitted timesheets for manager direct reports, optionally by week_start'
+    )
+    def get_queryset(self):
+        manager = self.request.user.employee_profile
+        direct_reports = EmployeeProfile.objects.filter(org=manager.org, manager=manager)
+
+        queryset = Timesheet.objects.filter(
+            org=manager.org,
+            employee__in=direct_reports,
+            status=Timesheet.Status.SUBMITTED
+        )
+
+        week_start_str = self.request.query_params.get('week_start')
+        if week_start_str:
+            try:
+                week_start = datetime.strptime(week_start_str, '%Y-%m-%d').date()
+                queryset = queryset.filter(week_start=week_start)
+            except ValueError:
+                return Timesheet.objects.none()
+
+        return queryset.select_related('employee__user', 'approved_by__user').order_by('-week_start', 'id')
 
 
 class TimesheetDetailView(generics.RetrieveAPIView):

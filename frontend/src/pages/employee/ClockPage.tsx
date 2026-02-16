@@ -2,8 +2,14 @@
  * Clock Page - Attendance Events
  */
 
-import { useState } from 'react';
-import { useAttendanceDay, useActiveAssignments, useCreateAttendanceEventOffline, useDeviceId, useGeolocation } from '../../hooks';
+import { useEffect, useState } from 'react';
+import {
+  useAttendanceDay,
+  useActiveAssignments,
+  useCreateAttendanceEventOffline,
+  useDeviceId,
+  useGeolocation
+} from '../../hooks';
 import { toApiDate, formatTime } from '../../utils/format';
 import { Button, Card, Modal, Select, Skeleton, Badge } from '../../components/common';
 import type { AttendanceEventType } from '../../types';
@@ -14,22 +20,31 @@ export function ClockPage() {
   const { data: assignments, isLoading: assignmentsLoading } = useActiveAssignments();
   const createEvent = useCreateAttendanceEventOffline();
   const deviceId = useDeviceId();
-  const { capture: captureGps, isCapturing: gpsCapturing } = useGeolocation();
+  const { capture: captureGps, isCapturing } = useGeolocation();
+
+  const assignmentsArray = Array.isArray(assignments) ? assignments : [];
+  const lastUsedAssignment = localStorage.getItem('last_used_assignment_id');
+  const defaultAssignment = lastUsedAssignment || assignmentsArray[0]?.id || '';
 
   const [selectedAssignment, setSelectedAssignment] = useState<string>('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingEventType, setPendingEventType] = useState<AttendanceEventType | null>(null);
   const [gpsData, setGpsData] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(new Date());
 
-  // Get last used assignment
-  const lastUsedAssignment = localStorage.getItem('last_used_assignment_id');
-  const defaultAssignment = lastUsedAssignment || assignments?.[0]?.id || '';
+  useEffect(() => {
+    if (!selectedAssignment && defaultAssignment) {
+      setSelectedAssignment(defaultAssignment);
+    }
+  }, [defaultAssignment, selectedAssignment]);
 
-  // Initialize selected assignment
-  if (selectedAssignment === '' && defaultAssignment) {
-    setSelectedAssignment(defaultAssignment);
-  }
+  // Update digital clock every second
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const isClockedIn = dayData?.last_event_type === 'IN' || dayData?.last_event_type === 'BREAK_START';
   const canClockIn = !isClockedIn;
@@ -43,19 +58,14 @@ export function ClockPage() {
     }
 
     setPendingEventType(type);
-    setGpsError(null);
 
-    // Capture GPS
     const location = await captureGps();
-
     if (location) {
       setGpsData(location);
-      setShowConfirmModal(true);
     } else {
-      // GPS failed - show confirm modal with warning
       setGpsData(null);
-      setShowConfirmModal(true);
     }
+    setShowConfirmModal(true);
   };
 
   const confirmEvent = async () => {
@@ -89,96 +99,114 @@ export function ClockPage() {
 
   return (
     <div className="space-y-6">
-      {/* Assignment Selector */}
-      <Card>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          Select Assignment
-        </label>
-        {assignmentsLoading ? (
-          <Skeleton className="h-10 w-full" />
-        ) : assignments && assignments.length > 0 ? (
-          <Select
-            value={selectedAssignment}
-            onChange={(e) => setSelectedAssignment(e.target.value)}
-            options={assignments.map(a => ({
-              value: a.id,
-              label: `${a.client_name} – ${a.project_name} (${a.legal_entity_name})`
-            }))}
-          />
-        ) : (
-          <p className="text-yellow-600">No active assignments found. Please contact your manager.</p>
-        )}
+      {/* Digital Clock Card */}
+      <Card className="text-center">
+        <div className="py-8">
+          <p className="text-slate-500 text-sm font-medium mb-2">Current Time</p>
+          <p className="text-5xl font-bold tracking-tighter text-slate-900 tabular-nums">
+            {currentTime.toLocaleTimeString('en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+              hour12: true
+            })}
+          </p>
+          <p className="text-slate-400 text-sm mt-2">
+            {currentTime.toLocaleDateString('en-US', {
+              weekday: 'long',
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric'
+            })}
+          </p>
+        </div>
       </Card>
 
-      {/* Clock Actions */}
-      <Card>
-        <h3 className="font-semibold mb-4">Clock Actions</h3>
-        <div className="grid grid-cols-2 gap-3">
+      {/* Clock In/Out Actions - Centered in Card */}
+      <Card className="text-center">
+        <h3 className="mb-6 font-semibold text-slate-900">Clock Actions</h3>
+        <div className="grid grid-cols-2 gap-4 max-w-md mx-auto">
           <Button
             variant={canClockIn ? 'primary' : 'ghost'}
             size="lg"
-            disabled={!canClockIn || !selectedAssignment || createEvent.isPending}
+            disabled={!canClockIn || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('IN')}
+            className="py-4 text-lg"
           >
-            ⏰ Clock In
+            Clock In
           </Button>
           <Button
             variant={canClockOut ? 'danger' : 'ghost'}
             size="lg"
-            disabled={!canClockOut || !selectedAssignment || createEvent.isPending}
+            disabled={!canClockOut || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('OUT')}
+            className="py-4 text-lg"
           >
-            🏁 Clock Out
+            Clock Out
           </Button>
           <Button
             variant={canStartBreak ? 'secondary' : 'ghost'}
             size="lg"
-            disabled={!canStartBreak || !selectedAssignment || createEvent.isPending}
+            disabled={!canStartBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_START')}
+            className="py-4 text-lg"
           >
-            ☕ Break Start
+            Start Break
           </Button>
           <Button
             variant={canEndBreak ? 'success' : 'ghost'}
             size="lg"
-            disabled={!canEndBreak || !selectedAssignment || createEvent.isPending}
+            disabled={!canEndBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_END')}
+            className="py-4 text-lg"
           >
-            ▶ Break End
+            End Break
           </Button>
         </div>
       </Card>
 
-      {/* Today's Summary */}
+      {/* Assignment Selection */}
       <Card>
-        <h3 className="font-semibold mb-3">Today's Events</h3>
+        <label className="mb-2 block text-sm font-medium text-slate-700">Select Assignment</label>
+        {assignmentsLoading ? (
+          <Skeleton className="h-10 w-full" />
+        ) : assignmentsArray.length > 0 ? (
+          <Select
+            value={selectedAssignment}
+            onChange={(e) => setSelectedAssignment(e.target.value)}
+            options={assignmentsArray.map((assignment) => ({
+              value: assignment.id,
+              label: `${assignment.client_name} - ${assignment.project_name} (${assignment.legal_entity_name})`
+            }))}
+          />
+        ) : (
+          <p className="text-yellow-700">No active assignments found. Please contact your manager.</p>
+        )}
+      </Card>
+
+      {/* Today's Events */}
+      <Card>
+        <h3 className="mb-4 font-semibold text-slate-900">Today's Events</h3>
         {dayLoading ? (
           <Skeleton className="h-20 w-full" />
-        ) : dayData && dayData.events && dayData.events.length > 0 ? (
+        ) : dayData?.events && dayData.events.length > 0 ? (
           <div className="space-y-2">
-            {dayData.events.map((event: any, index: number) => (
-              <div key={index} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">
-                    {event.type === 'IN' ? '⏰' : event.type === 'OUT' ? '🏁' : event.type === 'BREAK_START' ? '☕' : '▶'}
-                  </span>
-                  <div>
-                    <p className="font-medium">{event.type.replace('_', ' ')}</p>
-                    <p className="text-sm text-gray-500">{formatTime(event.server_ts)}</p>
-                  </div>
+            {dayData.events.map((event) => (
+              <div key={event.id} className="flex items-center justify-between border-b border-slate-100 py-3 last:border-0">
+                <div>
+                  <p className="font-medium text-slate-900">{event.type.replace('_', ' ')}</p>
+                  <p className="text-sm text-slate-500">{formatTime(event.server_ts)}</p>
                 </div>
-                {event.status === 'FLAGGED' && (
-                  <Badge variant="red">Flagged</Badge>
-                )}
+                {event.status === 'FLAGGED' ? <Badge variant="red">Flagged</Badge> : null}
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-gray-500 text-center py-4">No events recorded today</p>
+          <p className="py-4 text-center text-slate-500">No events recorded today</p>
         )}
       </Card>
 
-      {/* GPS Confirmation Modal */}
+      {/* Confirmation Modal */}
       <Modal
         isOpen={showConfirmModal}
         onClose={() => {
@@ -199,36 +227,29 @@ export function ClockPage() {
             >
               Cancel
             </Button>
-            <Button
-              onClick={confirmEvent}
-              disabled={createEvent.isPending}
-            >
+            <Button onClick={confirmEvent} disabled={createEvent.isPending}>
               {createEvent.isPending ? 'Recording...' : 'Confirm'}
             </Button>
           </>
         }
       >
         <div className="space-y-4">
-          <p>
-            You are about to record: <strong>{getEventLabel(pendingEventType || 'IN')}</strong>
+          <p className="text-slate-700">
+            You are about to record: <strong className="text-slate-900">{getEventLabel(pendingEventType || 'IN')}</strong>
           </p>
 
           {gpsData ? (
-            <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-              <p className="text-sm font-medium text-green-800 mb-1">GPS Captured</p>
-              <p className="text-sm text-green-700">
+            <div className="rounded-lg border border-aqua-200 bg-aqua-50 p-3">
+              <p className="mb-1 text-sm font-medium text-aqua-800">GPS Captured</p>
+              <p className="text-sm text-aqua-700">
                 {gpsData.lat.toFixed(6)}, {gpsData.lng.toFixed(6)}
               </p>
-              <p className="text-xs text-green-600 mt-1">
-                Accuracy: ±{gpsData.accuracy}m
-              </p>
+              <p className="mt-1 text-xs text-aqua-600">Accuracy: +/- {gpsData.accuracy}m</p>
             </div>
           ) : (
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-              <p className="text-sm font-medium text-yellow-800 mb-1">⚠ GPS Not Available</p>
-              <p className="text-sm text-yellow-700">
-                Proceeding without location will flag this event.
-              </p>
+            <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3">
+              <p className="mb-1 text-sm font-medium text-yellow-800">GPS Not Available</p>
+              <p className="text-sm text-yellow-700">Proceeding without location will flag this event.</p>
             </div>
           )}
         </div>

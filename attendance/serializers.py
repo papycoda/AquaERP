@@ -34,6 +34,10 @@ class AttendanceDaySerializer(serializers.Serializer):
     date = serializers.DateField()
     minutes_worked = serializers.IntegerField()
     minutes_break = serializers.IntegerField()
+    extra_minutes = serializers.IntegerField(required=False)
+    last_event_type = serializers.CharField(required=False, allow_null=True)
+    last_event_time = serializers.CharField(required=False, allow_null=True)
+    events = AttendanceEventSerializer(many=True, required=False)
     flags = serializers.ListField(child=serializers.CharField())
     status = serializers.CharField()
 

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useWorklogWeek, useAttendanceWeek, useActiveAssignments, useCreateWorklogEntry, useWeekPicker } from '../../hooks';
 import { formatDate, toApiDate, formatMinutes } from '../../utils/format';
 import { Card, Button, Input, Textarea, Select, Modal, Skeleton, Badge } from '../../components/common';
-import type { WorkLogDay, AttendanceDay } from '../../types';
+import type { WorkLogDay, AttendanceDay, WorkLogEntry } from '../../types';
 
 export function WorklogPage() {
   const { currentWeek, goToPreviousWeek, goToNextWeek, goToToday, isCurrentWeek, weekDates, weekStartString } = useWeekPicker();
@@ -27,8 +27,9 @@ export function WorklogPage() {
 
   const openModal = (dateStr: string) => {
     setSelectedDate(dateStr);
+    const firstAssignmentId = Array.isArray(assignments) ? assignments[0]?.id : '';
     setFormData({
-      assignment_id: assignments?.[0]?.id || '',
+      assignment_id: firstAssignmentId || '',
       project_id: '',
       task_id: '',
       minutes: '',
@@ -60,8 +61,8 @@ export function WorklogPage() {
   // Combine attendance and worklog data by day
   const combinedData = weekDates.map(date => {
     const dateStr = toApiDate(date);
-    const worklogDay = worklogData?.days.find((d: WorkLogDay) => d.date === dateStr);
-    const attendanceDay = attendanceData?.days.find((d: AttendanceDay) => d.date === dateStr);
+    const worklogDay = (worklogData?.days || []).find((d: WorkLogDay) => d.date === dateStr);
+    const attendanceDay = (attendanceData?.days || []).find((d: AttendanceDay) => d.date === dateStr);
 
     return {
       date,
@@ -128,10 +129,10 @@ export function WorklogPage() {
 
                 {worklogDay?.entries && worklogDay.entries.length > 0 ? (
                   <div className="space-y-2 mt-3 pt-3 border-t border-gray-100">
-                    {worklogDay.entries.map((entry: any) => (
+                    {worklogDay.entries.map((entry: WorkLogEntry) => (
                       <div key={entry.id} className="text-sm bg-gray-50 rounded-lg p-2">
                         <div className="flex justify-between">
-                          <span className="font-medium">{entry.project_name}</span>
+                          <span className="font-medium">{entry.project_name || entry.project_details?.name || 'Project'}</span>
                           <span className="font-medium">{entry.minutes}m</span>
                         </div>
                         {entry.note && <p className="text-gray-500 mt-1">{entry.note}</p>}
@@ -164,7 +165,7 @@ export function WorklogPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             label="Date"
-            value={formatDate(new Date(selectedDate))}
+            value={selectedDate ? formatDate(new Date(selectedDate)) : ''}
             disabled
           />
 
@@ -172,10 +173,10 @@ export function WorklogPage() {
             label="Assignment"
             value={formData.assignment_id}
             onChange={(e) => setFormData({ ...formData, assignment_id: e.target.value, project_id: '' })}
-            options={assignments?.map(a => ({
+            options={(Array.isArray(assignments) ? assignments : []).map(a => ({
               value: a.id,
               label: `${a.client_name} - ${a.project_name}`
-            })) || []}
+            }))}
             required
           />
 
@@ -183,13 +184,15 @@ export function WorklogPage() {
             label="Project"
             value={formData.project_id}
             onChange={(e) => setFormData({ ...formData, project_id: e.target.value })}
-            options={assignments
-              ?.find(a => a.id === formData.assignment_id)
-              ?.project ? [{
-                value: assignments.find(a => a.id === formData.assignment_id)!.project,
-                label: assignments.find(a => a.id === formData.assignment_id)!.project_name || ''
-              }] : []
+            options={Array.isArray(assignments) 
+              ? (assignments.find(a => a.id === formData.assignment_id)
+                ? [{
+                  value: assignments.find(a => a.id === formData.assignment_id)!.project,
+                  label: assignments.find(a => a.id === formData.assignment_id)!.project_name || ''
+                }] : [])
+              : []
             }
+            placeholder="Select a project"
             required
           />
 

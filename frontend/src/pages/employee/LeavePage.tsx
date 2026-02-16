@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { useLeaveBalances, useLeaveRequests, useLeaveTypes, useCreateLeaveRequest } from '../../hooks';
 import { formatDate, formatFullDate } from '../../utils/format';
 import { Card, Button, Input, Textarea, Select, Modal, Skeleton, LeaveRequestStatusBadge } from '../../components/common';
-import type { LeaveRequestStatus } from '../../types';
+import { getApiError } from '../../api/client';
+import type { LeaveRequestStatus, LeaveRequestCreate } from '../../types';
 
 export function LeavePage() {
   const { data: balances, isLoading: balancesLoading } = useLeaveBalances();
@@ -46,10 +47,16 @@ export function LeavePage() {
     setApiError('');
 
     try {
-      await createRequest.mutateAsync(formData as any);
+      const payload: LeaveRequestCreate = {
+        leave_type_id: formData.leave_type_id,
+        start_date: formData.start_date,
+        end_date: formData.end_date,
+        reason: formData.reason || undefined
+      };
+      await createRequest.mutateAsync(payload);
       setShowModal(false);
-    } catch (error: any) {
-      setApiError(error.response?.data?.error || 'Failed to create leave request');
+    } catch (error) {
+      setApiError(getApiError(error) || 'Failed to create leave request');
     }
   };
 

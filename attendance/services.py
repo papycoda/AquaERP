@@ -445,9 +445,21 @@ def compute_daily_attendance(employee, date):
 
     minutes_worked = max(gross_minutes_worked - minutes_break, 0)
 
+    # Extra info for UI
+    last_event = events.last()
+    last_event_type = last_event.type if last_event else None
+    last_event_time = timezone.localtime(last_event.server_ts, LAGOS_TZ).strftime('%H:%M') if last_event else None
+
+    # Extra minutes (if > 8 hours/480 mins)
+    extra_minutes = max(minutes_worked - 480, 0)
+
     return {
         'minutes_worked': minutes_worked,
         'minutes_break': minutes_break,
+        'extra_minutes': extra_minutes,
+        'last_event_type': last_event_type,
+        'last_event_time': last_event_time,
+        'events': events,
         'flags': flags,
         'status': day_status
     }

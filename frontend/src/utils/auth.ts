@@ -91,7 +91,7 @@ export function isAuthenticated(): boolean {
  */
 export function isManager(): boolean {
   const role = getUserRole();
-  return role === 'MANAGER' || role === 'ADMIN';
+  return role === 'MANAGER';
 }
 
 /**

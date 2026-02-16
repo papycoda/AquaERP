@@ -19,7 +19,7 @@ describe('offlineQueue', () => {
         assignment_id: 'not-a-uuid',
         type: 'IN',
         device_id: 'dev-1'
-      } as any)
+      })
     ).toThrow('Invalid attendance payload for offline queue');
   });
 

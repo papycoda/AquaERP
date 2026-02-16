@@ -8,7 +8,7 @@ import { Suspense, lazy } from 'react';
 
 // Components
 import { AppShell, ToastContainer } from './components/common';
-import { ProtectedRoute, ManagerRoute } from './routes';
+import { ProtectedRoute, ManagerRoute, HRRoute } from './routes';
 
 // Pages
 import { LoginPage } from './pages/LoginPage';
@@ -19,19 +19,25 @@ import {
   TimesheetPage,
   LeavePage
 } from './pages/employee';
-import {
-  ManagerDashboardPage,
-  ManagerTimesheetsPage,
-  ManagerExceptionsPage,
-  ManagerLeavePage,
-  ManagerTeamPage
-} from './pages/manager';
+import { ManagerDashboardPage } from './pages/manager';
+import { HRDashboardPage } from './pages/hr';
 
 // Lazy load non-critical pages
 const ManagerTimesheetsPageLazy = lazy(() => import('./pages/manager').then(m => ({ default: m.ManagerTimesheetsPage })));
 const ManagerExceptionsPageLazy = lazy(() => import('./pages/manager').then(m => ({ default: m.ManagerExceptionsPage })));
 const ManagerLeavePageLazy = lazy(() => import('./pages/manager').then(m => ({ default: m.ManagerLeavePage })));
 const ManagerTeamPageLazy = lazy(() => import('./pages/manager').then(m => ({ default: m.ManagerTeamPage })));
+
+const HRPeoplePageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRPeoplePage })));
+const HRLeaveRequestsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeaveRequestsPage })));
+const HRLeaveBalancesPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeaveBalancesPage })));
+const HRLeavePoliciesPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeavePoliciesPage })));
+const HRWorkClientsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkClientsPage })));
+const HRWorkProjectsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkProjectsPage })));
+const HRWorkAssignmentsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkAssignmentsPage })));
+const HRHolidaysPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRHolidaysPage })));
+const HRSettingsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRSettingsPage })));
+const HRReportsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRReportsPage })));
 
 // Create Query Client
 const queryClient = new QueryClient({
@@ -131,6 +137,116 @@ function App() {
                         <ManagerTeamPageLazy />
                       </Suspense>
                     </ManagerRoute>
+                  }
+                />
+
+                {/* HR Routes */}
+                <Route
+                  path="hr"
+                  element={
+                    <HRRoute>
+                      <HRDashboardPage />
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/people"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRPeoplePageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/leave/requests"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRLeaveRequestsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/leave/balances"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRLeaveBalancesPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/leave/policies"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRLeavePoliciesPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/work/clients"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRWorkClientsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/work/projects"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRWorkProjectsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/work/assignments"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRWorkAssignmentsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/holidays"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRHolidaysPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/settings"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRSettingsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/reports"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRReportsPageLazy />
+                      </Suspense>
+                    </HRRoute>
                   }
                 />
               </Route>

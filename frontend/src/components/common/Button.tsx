@@ -15,11 +15,11 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-primary-500 text-white hover:bg-primary-600 active:bg-primary-700',
-  secondary: 'bg-gray-200 text-gray-700 hover:bg-gray-300 active:bg-gray-400',
-  danger: 'bg-red-500 text-white hover:bg-red-600 active:bg-red-700',
+  primary: 'bg-aqua-600 text-white hover:bg-aqua-700 active:bg-aqua-700',
+  secondary: 'bg-slate-200 text-slate-700 hover:bg-slate-300 active:bg-slate-400',
+  danger: 'border border-coral-500 text-coral-500 hover:bg-coral-50 active:bg-coral-100',
   success: 'bg-green-500 text-white hover:bg-green-600 active:bg-green-700',
-  ghost: 'bg-transparent text-gray-700 hover:bg-gray-100'
+  ghost: 'bg-transparent text-slate-700 hover:bg-slate-100'
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -40,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           ${fullWidth ? 'w-full' : ''}
           rounded-lg
           font-medium
-          transition-colors
+          transition-all
           duration-200
           disabled:opacity-50
           disabled:cursor-not-allowed

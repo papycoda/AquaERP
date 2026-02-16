@@ -13,6 +13,7 @@ class HolidayListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = HolidaySerializer
+    pagination_class = None
 
     @extend_schema(
         summary='List holidays',

@@ -21,6 +21,27 @@ LAGOS_TZ = ZoneInfo('Africa/Lagos')
 
 
 class AcceptanceTests(APITestCase):
+    def _configure_profile(self, user, org, entity, department, role, manager=None):
+        profile = EmployeeProfile.objects.get(user=user)
+        profile.org = org
+        profile.primary_legal_entity = entity
+        profile.department = department
+        profile.manager = manager
+        profile.role = role
+        profile.is_active = True
+        profile.save(
+            update_fields=[
+                'org',
+                'primary_legal_entity',
+                'department',
+                'manager',
+                'role',
+                'is_active',
+                'updated_at',
+            ]
+        )
+        return profile
+
     def setUp(self):
         self.user_model = get_user_model()
         self.org = Org.objects.create(name='Acme Org')
@@ -38,10 +59,10 @@ class AcceptanceTests(APITestCase):
             last_name='One',
             is_staff=True,
         )
-        self.manager_profile = EmployeeProfile.objects.create(
-            org=self.org,
+        self.manager_profile = self._configure_profile(
             user=self.manager_user,
-            primary_legal_entity=self.main_entity,
+            org=self.org,
+            entity=self.main_entity,
             department=self.department,
             role=EmployeeProfile.Role.MANAGER,
         )
@@ -52,13 +73,13 @@ class AcceptanceTests(APITestCase):
             first_name='Employee',
             last_name='One',
         )
-        self.employee_profile = EmployeeProfile.objects.create(
-            org=self.org,
+        self.employee_profile = self._configure_profile(
             user=self.employee_user,
-            primary_legal_entity=self.sub_a,
+            org=self.org,
+            entity=self.sub_a,
             department=self.department,
-            manager=self.manager_profile,
             role=EmployeeProfile.Role.EMPLOYEE,
+            manager=self.manager_profile,
         )
 
         self.client_obj = Client.objects.create(org=self.org, name='Acme')
@@ -144,13 +165,13 @@ class AcceptanceTests(APITestCase):
             first_name=first_name,
             last_name='User',
         )
-        profile = EmployeeProfile.objects.create(
-            org=self.org,
+        profile = self._configure_profile(
             user=user,
-            primary_legal_entity=entity,
+            org=self.org,
+            entity=entity,
             department=self.department,
-            manager=manager,
             role=EmployeeProfile.Role.EMPLOYEE,
+            manager=manager,
         )
         assignment = Assignment.objects.create(
             org=self.org,
@@ -467,10 +488,10 @@ class AcceptanceTests(APITestCase):
             last_name='Z',
             is_staff=True,
         )
-        manager_z = EmployeeProfile.objects.create(
-            org=self.org,
+        manager_z = self._configure_profile(
             user=manager_z_user,
-            primary_legal_entity=self.main_entity,
+            org=self.org,
+            entity=self.main_entity,
             department=self.department,
             role=EmployeeProfile.Role.MANAGER,
         )
@@ -694,10 +715,10 @@ class AcceptanceTests(APITestCase):
             last_name='Other',
             is_staff=True,
         )
-        manager_z = EmployeeProfile.objects.create(
-            org=self.org,
+        manager_z = self._configure_profile(
             user=manager_z_user,
-            primary_legal_entity=self.main_entity,
+            org=self.org,
+            entity=self.main_entity,
             department=self.department,
             role=EmployeeProfile.Role.MANAGER,
         )

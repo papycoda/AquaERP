@@ -1,3 +1,5 @@
+from django.utils import timezone
+
 from .models import ExceptionFlag
 from audit.services import log_action
 

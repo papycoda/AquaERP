@@ -133,6 +133,10 @@ export interface AttendanceDay {
   date: string;
   minutes_worked: number;
   minutes_break: number;
+  last_event_type?: AttendanceEventType | null;
+  last_event_time?: string | null;
+  events?: AttendanceEvent[];
+  extra_minutes?: number;
   flags: string[];
   status: string;
 }
@@ -151,7 +155,16 @@ export interface WorkLogEntry {
   date: string;
   project: string;
   project_name?: string;
+  project_details?: {
+    id: string;
+    name: string;
+  };
   task_id?: string;
+  task?: string;
+  task_details?: {
+    id: string;
+    name: string;
+  };
   minutes: number;
   note?: string;
   created_at: string;
@@ -187,7 +200,7 @@ export interface Timesheet {
   employee: string;
   employee_name?: string;
   week_start: string;
-  week_end: string;
+  week_end?: string;
   total_attendance_minutes: number;
   total_worklog_minutes: number;
   expected_minutes: number;
@@ -197,9 +210,18 @@ export interface Timesheet {
   locked_at?: string;
   approved_at?: string;
   approved_by?: string;
+  approved_by_name?: string;
   rejection_reason?: string;
-  created_at: string;
-  updated_at: string;
+  days?: Array<{
+    id: string;
+    date: string;
+    attendance_minutes: number;
+    break_minutes: number;
+    worklog_minutes: number;
+    flags_count: number;
+  }>;
+  created_at?: string;
+  updated_at?: string;
 }
 
 // Leave Types
@@ -209,12 +231,12 @@ export interface LeaveType {
   id: string;
   org: string;
   name: string;
-  code: string;
-  description?: string;
   default_allowance_days: number;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
+  code?: string;
+  description?: string;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface LeaveBalance {
@@ -225,10 +247,10 @@ export interface LeaveBalance {
   leave_type_name?: string;
   year: number;
   balance_days: number;
-  used_days: number;
-  pending_days: number;
-  created_at: string;
-  updated_at: string;
+  used_days?: number;
+  pending_days?: number;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface LeaveRequest {
@@ -247,8 +269,8 @@ export interface LeaveRequest {
   approver_name?: string;
   rejection_reason?: string;
   decided_at?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface LeaveRequestCreate {
@@ -271,6 +293,9 @@ export type ExceptionCode =
   | 'WORKLOG_GT_ATTENDANCE'
   | 'OUT_WITHOUT_IN'
   | 'BREAK_END_WITHOUT_START'
+  | 'BREAK_OVERLAP'
+  | 'BURST_EVENTS'
+  | 'OFFLINE_CLOCK'
   | 'OFFLINE_SYNC_BURST';
 
 export interface ExceptionFlag {
@@ -282,14 +307,17 @@ export interface ExceptionFlag {
   manager_name?: string;
   code: ExceptionCode;
   severity: ExceptionSeverity;
+  entity_type?: string;
+  entity_id?: string;
   description?: string;
+  note?: string;
   status: ExceptionStatus;
   resolved_at?: string;
   resolved_by?: string;
   resolved_by_name?: string;
   resolution_note?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface ExceptionResolve {

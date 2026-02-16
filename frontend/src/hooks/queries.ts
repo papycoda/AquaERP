@@ -4,12 +4,14 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../api/query-keys';
-import { authApi, assignmentApi, attendanceApi, worklogApi, timesheetApi, leaveApi, exceptionApi } from '../api';
+import { authApi, assignmentApi, attendanceApi, worklogApi, timesheetApi, leaveApi } from '../api';
+import { opsApi } from '../api/ops';
+import type { OpsMessageCreate } from '../api/ops';
 import type {
   AttendanceEventCreate,
   WorkLogEntryCreate,
   LeaveRequestCreate,
-  ExceptionResolve
+  UserRole
 } from '../types';
 import { setToken, setUser, clearAuth } from '../utils/auth';
 import { queueEvent } from '../utils/offlineQueue';
@@ -152,6 +154,14 @@ export function useCurrentTimesheet() {
   });
 }
 
+export function useSubmittedTimesheets(weekStart?: string) {
+  return useQuery({
+    queryKey: queryKeys.submittedTimesheets(weekStart),
+    queryFn: () => opsApi.managerTimesheets.listSubmitted(weekStart),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
 export function useTimesheet(id: string) {
   return useQuery({
     queryKey: queryKeys.timesheet(id),
@@ -176,7 +186,7 @@ export function useApproveTimesheet() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) => timesheetApi.approve(id),
+    mutationFn: (id: string) => opsApi.managerTimesheets.approve(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['timesheets'] });
     }
@@ -188,7 +198,7 @@ export function useRejectTimesheet() {
 
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      timesheetApi.reject(id, reason),
+      opsApi.managerTimesheets.reject(id, reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['timesheets'] });
     }
@@ -199,7 +209,7 @@ export function useBulkApproveTimesheets() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (weekStart?: string) => timesheetApi.bulkApprove(weekStart),
+    mutationFn: (weekStart?: string) => opsApi.managerTimesheets.bulkApprove(weekStart),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['timesheets'] });
     }
@@ -226,7 +236,7 @@ export function useLeaveBalances() {
 export function useLeaveRequests() {
   return useQuery({
     queryKey: queryKeys.leaveRequests,
-    queryFn: () => leaveApi.getRequests(),
+    queryFn: () => opsApi.managerLeave.listRequests(),
     staleTime: 2 * 60 * 1000
   });
 }
@@ -254,7 +264,7 @@ export function useApproveLeaveRequest() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: string) => leaveApi.approveRequest(id),
+    mutationFn: (id: string) => opsApi.managerLeave.approve(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leave'] });
     }
@@ -266,7 +276,7 @@ export function useRejectLeaveRequest() {
 
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      leaveApi.rejectRequest(id, reason),
+      opsApi.managerLeave.reject(id, reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leave'] });
     }
@@ -277,7 +287,7 @@ export function useRejectLeaveRequest() {
 export function useExceptions(status?: string) {
   return useQuery({
     queryKey: queryKeys.exceptions(status),
-    queryFn: () => exceptionApi.list(status),
+    queryFn: () => opsApi.managerExceptions.list(status),
     staleTime: 2 * 60 * 1000
   });
 }
@@ -285,7 +295,7 @@ export function useExceptions(status?: string) {
 export function useException(id: string) {
   return useQuery({
     queryKey: queryKeys.exception(id),
-    queryFn: () => exceptionApi.getById(id),
+    queryFn: () => opsApi.managerExceptions.getById(id),
     enabled: !!id
   });
 }
@@ -294,10 +304,139 @@ export function useResolveException() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: ExceptionResolve }) =>
-      exceptionApi.resolve(id, data),
+    mutationFn: ({ id, note }: { id: string; note: string }) => opsApi.managerExceptions.resolve(id, note),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['exceptions'] });
     }
+  });
+}
+
+// Messaging (best-effort; endpoint may not exist yet)
+export function useSendMessage() {
+  return useMutation({
+    mutationFn: (payload: OpsMessageCreate) => opsApi.messaging.sendMessage(payload)
+  });
+}
+
+// HR (ADMIN-only; endpoints may not exist yet)
+export function useHrPeople() {
+  return useQuery({
+    queryKey: queryKeys.hrPeople,
+    queryFn: () => opsApi.hr.listPeople(),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useHrUpdatePerson() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ profileId, patch }: { profileId: string; patch: { role?: UserRole; is_active?: boolean; manager?: string | null; primary_legal_entity?: string } }) =>
+      opsApi.hr.updatePerson(profileId, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrPeople });
+    }
+  });
+}
+
+export function useHrLeaveRequests() {
+  return useQuery({
+    queryKey: queryKeys.hrLeaveRequests,
+    queryFn: () => opsApi.hr.listLeaveRequests(),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useHrLeaveBalances() {
+  return useQuery({
+    queryKey: queryKeys.hrLeaveBalances,
+    queryFn: () => opsApi.hr.listLeaveBalances(),
+    staleTime: 5 * 60 * 1000
+  });
+}
+
+export function useHrAdjustLeaveBalance() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ balanceId, deltaDays, reason }: { balanceId: string; deltaDays: number; reason: string }) =>
+      opsApi.hr.adjustLeaveBalance(balanceId, deltaDays, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrLeaveBalances });
+    }
+  });
+}
+
+export function useHrLeaveTypes() {
+  return useQuery({
+    queryKey: queryKeys.hrLeaveTypes,
+    queryFn: () => opsApi.hr.listLeaveTypes(),
+    staleTime: 60 * 60 * 1000
+  });
+}
+
+export function useHrCreateLeaveType() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: { name: string; default_allowance_days: number }) => opsApi.hr.createLeaveType(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrLeaveTypes });
+    }
+  });
+}
+
+export function useHrUpdateLeaveType() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { name?: string; default_allowance_days?: number; is_active?: boolean } }) =>
+      opsApi.hr.updateLeaveType(id, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrLeaveTypes });
+    }
+  });
+}
+
+export function useHrDeleteLeaveType() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => opsApi.hr.deleteLeaveType(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrLeaveTypes });
+    }
+  });
+}
+
+export function useHrClients() {
+  return useQuery({
+    queryKey: queryKeys.hrClients,
+    queryFn: () => opsApi.hr.listClients(),
+    staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrProjects() {
+  return useQuery({
+    queryKey: queryKeys.hrProjects,
+    queryFn: () => opsApi.hr.listProjects(),
+    staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrHolidays(year?: number) {
+  return useQuery({
+    queryKey: queryKeys.hrHolidays(year),
+    queryFn: () => opsApi.hr.listHolidays(year),
+    staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrOpenExceptions() {
+  return useQuery({
+    queryKey: queryKeys.hrOpenExceptions,
+    queryFn: () => opsApi.hr.listOpenExceptions(),
+    staleTime: 2 * 60 * 1000
   });
 }
