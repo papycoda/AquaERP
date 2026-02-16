@@ -1,7 +1,7 @@
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from decimal import Decimal
 from django.utils import timezone
 from .models import LeaveType, LeaveBalance, LeaveRequest
@@ -68,27 +68,32 @@ class LeaveRequestListView(generics.ListAPIView):
 
     @extend_schema(
         summary='List leave requests',
-        description='Retrieve leave requests (own or team if manager)'
+        description='Retrieve leave requests with role-aware scope',
+        parameters=[
+            OpenApiParameter(
+                name='scope',
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description='For MANAGER role, use `team` to list direct reports. Default is own requests.'
+            )
+        ],
     )
     def get_queryset(self):
         employee = get_fresh_employee_profile(self.request.user)
         if not employee:
             return LeaveRequest.objects.none()
 
-        # Managers can see their team's requests
-        if employee.role == employee.Role.MANAGER or employee.role == employee.Role.ADMIN:
-            from core.models import EmployeeProfile
-            direct_reports = EmployeeProfile.objects.filter(org=employee.org, manager=employee)
-            queryset = LeaveRequest.objects.filter(
-                org=employee.org,
-                employee__in=direct_reports
-            )
+        scope = (self.request.query_params.get('scope') or '').strip().lower()
+
+        # HR/Admin role can audit leave requests org-wide.
+        if employee.role == employee.Role.ADMIN:
+            queryset = LeaveRequest.objects.filter(org=employee.org)
+        # Managers get a team queue with ?scope=team; otherwise they see their own requests.
+        elif employee.role == employee.Role.MANAGER and scope == 'team':
+            queryset = LeaveRequest.objects.filter(org=employee.org, employee__manager=employee)
         else:
-            # Employees see only their own requests
-            queryset = LeaveRequest.objects.filter(
-                org=employee.org,
-                employee=employee
-            )
+            queryset = LeaveRequest.objects.filter(org=employee.org, employee=employee)
 
         return queryset.select_related('employee__user', 'leave_type', 'approver__user').order_by('-id')
 
@@ -172,7 +177,8 @@ class LeaveRequestCreateView(generics.GenericAPIView):
         working_days = compute_working_days(
             org=org,
             start_date=serializer.validated_data['start_date'],
-            end_date=serializer.validated_data['end_date']
+            end_date=serializer.validated_data['end_date'],
+            legal_entity=employee.primary_legal_entity,
         )
 
         if working_days <= Decimal('0'):

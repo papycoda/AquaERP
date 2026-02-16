@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from rest_framework import status
@@ -13,6 +14,7 @@ from holidays.models import Holiday
 from leave.models import LeaveBalance, LeaveRequest, LeaveType
 from timesheets.models import Timesheet
 from timesheets.services import get_week_start
+from worklogs.models import WorkLogEntry
 
 
 class EndToEndEndpointTests(APITestCase):
@@ -430,6 +432,181 @@ class EndToEndEndpointTests(APITestCase):
         self.assertEqual(update_override.status_code, status.HTTP_200_OK)
         self.assertFalse(update_override.data['is_public'])
 
+    @patch('holidays.views.sync_holidays_from_nager')
+    def test_holiday_management_with_legal_entity_scope_and_import(self, mock_sync):
+        Holiday.objects.create(
+            org=self.org,
+            date=date(2026, 5, 1),
+            name='Org-wide Day',
+            is_public=True,
+            is_override=False,
+        )
+
+        self.auth_as(self.admin_user)
+        create_sub = self.client.post(
+            '/api/holidays/override/',
+            {
+                'date': '2026-05-02',
+                'name': 'Sub Entity Day',
+                'country_code': 'NG',
+                'legal_entity': str(self.sub.id),
+            },
+            format='json',
+        )
+        self.assertEqual(create_sub.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(str(create_sub.data['legal_entity']), str(self.sub.id))
+
+        create_main = self.client.post(
+            '/api/holidays/override/',
+            {
+                'date': '2026-05-03',
+                'name': 'Main Entity Day',
+                'country_code': 'NG',
+                'legal_entity': str(self.main.id),
+            },
+            format='json',
+        )
+        self.assertEqual(create_main.status_code, status.HTTP_201_CREATED)
+
+        scoped_list = self.client.get(f'/api/holidays/?year=2026&legal_entity={self.sub.id}')
+        self.assertEqual(scoped_list.status_code, status.HTTP_200_OK)
+        scoped_names = {h['name'] for h in scoped_list.data['results']}
+        self.assertIn('Org-wide Day', scoped_names)
+        self.assertIn('Sub Entity Day', scoped_names)
+        self.assertNotIn('Main Entity Day', scoped_names)
+
+        strict_scoped_list = self.client.get(
+            f'/api/holidays/?year=2026&legal_entity={self.sub.id}&include_global=false'
+        )
+        self.assertEqual(strict_scoped_list.status_code, status.HTTP_200_OK)
+        strict_names = {h['name'] for h in strict_scoped_list.data['results']}
+        self.assertNotIn('Org-wide Day', strict_names)
+        self.assertIn('Sub Entity Day', strict_names)
+        self.assertNotIn('Main Entity Day', strict_names)
+
+        holiday_id = create_sub.data['id']
+        patch_response = self.client.patch(
+            f'/api/holidays/{holiday_id}/',
+            {'name': 'Sub Entity Day Updated', 'is_public': False},
+            format='json',
+        )
+        self.assertEqual(patch_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_response.data['name'], 'Sub Entity Day Updated')
+        self.assertFalse(patch_response.data['is_public'])
+
+        self.auth_as(self.employee_user)
+        patch_forbidden = self.client.patch(f'/api/holidays/{holiday_id}/', {'name': 'Nope'}, format='json')
+        self.assertEqual(patch_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.auth_as(self.admin_user)
+        mock_sync.return_value = {
+            'year': 2026,
+            'country_code': 'NG',
+            'legal_entity': str(self.sub.id),
+            'total_received': 10,
+            'created_count': 3,
+            'updated_count': 2,
+            'existing_count': 5,
+            'skipped_count': 0,
+        }
+        import_response = self.client.post(
+            '/api/holidays/import/',
+            {'year': 2026, 'country_code': 'NG', 'legal_entity': str(self.sub.id)},
+            format='json',
+        )
+        self.assertEqual(import_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(import_response.data['created_count'], 3)
+        self.assertEqual(import_response.data['updated_count'], 2)
+        self.assertEqual(import_response.data['existing_count'], 5)
+        mock_sync.assert_called_once()
+
+        delete_response = self.client.delete(f'/api/holidays/{holiday_id}/')
+        self.assertEqual(delete_response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Holiday.objects.filter(id=holiday_id).exists())
+
+    def test_holiday_impact_analysis_endpoint(self):
+        leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=20)
+
+        Holiday.objects.create(
+            org=self.org,
+            date=date(2026, 6, 1),
+            name='Org Public Holiday',
+            is_public=True,
+            is_override=False,
+        )
+        Holiday.objects.create(
+            org=self.org,
+            legal_entity=self.sub,
+            date=date(2026, 6, 2),
+            name='Sub Entity Holiday',
+            is_public=True,
+            is_override=True,
+        )
+
+        event = AttendanceEvent.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            assignment=self.assignment,
+            type=AttendanceEvent.Type.IN,
+            device_id='dev-impact',
+        )
+        AttendanceEvent.objects.filter(id=event.id).update(
+            server_ts=datetime(2026, 6, 1, 9, 0, tzinfo=dt_timezone.utc)
+        )
+
+        WorkLogEntry.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            assignment=self.assignment,
+            date=date(2026, 6, 2),
+            project=self.project,
+            task=self.task,
+            minutes=120,
+        )
+
+        LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 6, 1),
+            end_date=date(2026, 6, 3),
+            working_days=Decimal('2'),
+            status=LeaveRequest.Status.APPROVED,
+            approver=self.manager_profile,
+        )
+        LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 6, 2),
+            end_date=date(2026, 6, 2),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.PENDING,
+            approver=self.manager_profile,
+        )
+        LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.manager_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 6, 1),
+            end_date=date(2026, 6, 1),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.APPROVED,
+            approver=self.admin_profile,
+        )
+
+        self.auth_as(self.admin_user)
+        impact = self.client.get(
+            f'/api/holidays/impact/?start_date=2026-06-01&end_date=2026-06-03&legal_entity={self.sub.id}'
+        )
+        self.assertEqual(impact.status_code, status.HTTP_200_OK)
+        self.assertEqual(impact.data['holiday_days'], 2)
+        self.assertEqual(impact.data['attendance_events_on_holidays'], 1)
+        self.assertEqual(impact.data['worklog_entries_on_holidays'], 1)
+        self.assertEqual(impact.data['approved_leave_requests_overlapping'], 1)
+        self.assertEqual(impact.data['pending_leave_requests_overlapping'], 1)
+        self.assertEqual(impact.data['impacted_employees'], 1)
+
     def test_leave_endpoints_and_security_boundaries(self):
         leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=20)
         LeaveBalance.objects.create(org=self.org, employee=self.employee_profile, leave_type=leave_type, year=2026, balance_days=Decimal('20'))
@@ -464,6 +641,93 @@ class EndToEndEndpointTests(APITestCase):
         self.auth_as(self.manager_user)
         mgr_detail = self.client.get(f'/api/leave/requests/{req_id}/')
         self.assertEqual(mgr_detail.status_code, status.HTTP_200_OK)
+
+    def test_leave_request_list_scopes_for_manager_and_admin(self):
+        leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=20)
+
+        manager_own_request = LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.manager_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 4, 1),
+            end_date=date(2026, 4, 1),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.PENDING,
+        )
+        direct_report_request = LeaveRequest.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 4, 2),
+            end_date=date(2026, 4, 2),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.PENDING,
+            approver=self.manager_profile,
+        )
+
+        _, other_manager_profile = self._create_profile(
+            email='other-manager@orga.com',
+            first='OtherManager',
+            role=EmployeeProfile.Role.MANAGER,
+            manager=None,
+            entity=self.main,
+            is_staff=True,
+        )
+        _, other_report_profile = self._create_profile(
+            email='other-report@orga.com',
+            first='OtherReport',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            manager=other_manager_profile,
+            entity=self.sub,
+        )
+        other_team_request = LeaveRequest.objects.create(
+            org=self.org,
+            employee=other_report_profile,
+            leave_type=leave_type,
+            start_date=date(2026, 4, 3),
+            end_date=date(2026, 4, 3),
+            working_days=Decimal('1'),
+            status=LeaveRequest.Status.PENDING,
+            approver=other_manager_profile,
+        )
+
+        self.auth_as(self.manager_user)
+        own_scope_response = self.client.get('/api/leave/requests/')
+        self.assertEqual(own_scope_response.status_code, status.HTTP_200_OK)
+        own_scope_payload = (
+            own_scope_response.data['results']
+            if isinstance(own_scope_response.data, dict) and 'results' in own_scope_response.data
+            else own_scope_response.data
+        )
+        own_scope_ids = {item['id'] for item in own_scope_payload}
+        self.assertIn(str(manager_own_request.id), own_scope_ids)
+        self.assertNotIn(str(direct_report_request.id), own_scope_ids)
+        self.assertNotIn(str(other_team_request.id), own_scope_ids)
+
+        team_scope_response = self.client.get('/api/leave/requests/?scope=team')
+        self.assertEqual(team_scope_response.status_code, status.HTTP_200_OK)
+        team_scope_payload = (
+            team_scope_response.data['results']
+            if isinstance(team_scope_response.data, dict) and 'results' in team_scope_response.data
+            else team_scope_response.data
+        )
+        team_scope_ids = {item['id'] for item in team_scope_payload}
+        self.assertNotIn(str(manager_own_request.id), team_scope_ids)
+        self.assertIn(str(direct_report_request.id), team_scope_ids)
+        self.assertNotIn(str(other_team_request.id), team_scope_ids)
+
+        self.auth_as(self.admin_user)
+        admin_response = self.client.get('/api/leave/requests/')
+        self.assertEqual(admin_response.status_code, status.HTTP_200_OK)
+        admin_payload = (
+            admin_response.data['results']
+            if isinstance(admin_response.data, dict) and 'results' in admin_response.data
+            else admin_response.data
+        )
+        admin_ids = {item['id'] for item in admin_payload}
+        self.assertIn(str(manager_own_request.id), admin_ids)
+        self.assertIn(str(direct_report_request.id), admin_ids)
+        self.assertIn(str(other_team_request.id), admin_ids)
 
     def test_leave_insufficient_balance_at_approval_conflict(self):
         leave_type = LeaveType.objects.create(org=self.org, name='Annual', default_allowance_days=10)

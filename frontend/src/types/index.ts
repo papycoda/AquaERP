@@ -27,6 +27,13 @@ export interface EmployeeProfile {
   updated_at: string;
 }
 
+export interface LegalEntity {
+  id: string;
+  org: string;
+  name: string;
+  code: string;
+}
+
 export interface CurrentUser {
   id: string;
   email: string;
@@ -278,6 +285,41 @@ export interface LeaveRequestCreate {
   start_date: string;
   end_date: string;
   reason?: string;
+}
+
+// Holiday Types
+export interface Holiday {
+  id: string;
+  org: string;
+  legal_entity?: string | null;
+  legal_entity_name?: string | null;
+  date: string;
+  name: string;
+  country_code: string;
+  source: 'NAGER' | 'OVERRIDE';
+  is_public: boolean;
+  is_override: boolean;
+}
+
+export interface HolidayImportPayload {
+  year: number;
+  country_code: string;
+  legal_entity?: string | null;
+}
+
+export interface HolidayImpact {
+  range: {
+    start_date: string;
+    end_date: string;
+  };
+  legal_entity?: string | null;
+  holiday_days: number;
+  holidays: Holiday[];
+  attendance_events_on_holidays: number;
+  worklog_entries_on_holidays: number;
+  approved_leave_requests_overlapping: number;
+  pending_leave_requests_overlapping: number;
+  impacted_employees: number;
 }
 
 // Exception Types

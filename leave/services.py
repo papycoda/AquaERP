@@ -23,22 +23,27 @@ class LeaveApprovalInsufficientBalanceError(Exception):
         )
 
 
-def get_holiday_dates(org, start_date, end_date):
+def get_holiday_dates(org, start_date, end_date, legal_entity=None):
     """
     Get holiday dates for an organization in a date range where holiday should
     reduce working days (is_public=True OR is_override=True).
     """
-    return set(
-        Holiday.objects.filter(
-            org=org,
-            date__range=[start_date, end_date]
-        ).filter(
-            Q(is_public=True) | Q(is_override=True)
-        ).values_list('date', flat=True)
+    queryset = Holiday.objects.filter(
+        org=org,
+        date__range=[start_date, end_date]
+    ).filter(
+        Q(is_public=True) | Q(is_override=True)
     )
 
+    if legal_entity:
+        queryset = queryset.filter(Q(legal_entity=legal_entity) | Q(legal_entity__isnull=True))
+    else:
+        queryset = queryset.filter(legal_entity__isnull=True)
 
-def compute_working_days(org, start_date, end_date):
+    return set(queryset.values_list('date', flat=True))
+
+
+def compute_working_days(org, start_date, end_date, legal_entity=None):
     """
     Compute working days between two dates (inclusive), excluding weekends and
     holidays marked as public or override.
@@ -54,7 +59,7 @@ def compute_working_days(org, start_date, end_date):
     if start_date > end_date:
         return Decimal('0')
 
-    holiday_dates = get_holiday_dates(org, start_date, end_date)
+    holiday_dates = get_holiday_dates(org, start_date, end_date, legal_entity=legal_entity)
     working_days = Decimal('0')
     current_date = start_date
 
@@ -122,7 +127,8 @@ def approve_leave(leave_request, manager):
         working_days = compute_working_days(
             org=org,
             start_date=leave_request.start_date,
-            end_date=leave_request.end_date
+            end_date=leave_request.end_date,
+            legal_entity=employee.primary_legal_entity,
         )
 
         balance, _ = LeaveBalance.objects.get_or_create(

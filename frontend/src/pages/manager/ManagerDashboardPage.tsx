@@ -3,13 +3,13 @@
  */
 
 import { Link } from 'react-router-dom';
-import { useExceptions, useLeaveRequests, useSubmittedTimesheets } from '../../hooks';
+import { useExceptions, useManagerLeaveRequests, useSubmittedTimesheets } from '../../hooks';
 import { Card, Skeleton, Badge } from '../../components/common';
 
 export function ManagerDashboardPage() {
   const { data: exceptions, isLoading: exceptionsLoading } = useExceptions('OPEN');
   const { data: submittedTimesheets } = useSubmittedTimesheets();
-  const { data: leaveRequests } = useLeaveRequests();
+  const { data: leaveRequests } = useManagerLeaveRequests();
 
   const pendingTimesheets = submittedTimesheets?.length || 0;
   const pendingLeave = (leaveRequests || []).filter((requestItem) => requestItem.status === 'PENDING').length;

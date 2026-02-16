@@ -3,7 +3,7 @@
  */
 
 import { useState } from 'react';
-import { useLeaveRequests, useApproveLeaveRequest, useRejectLeaveRequest } from '../../hooks';
+import { useManagerLeaveRequests, useApproveLeaveRequest, useRejectLeaveRequest } from '../../hooks';
 import { formatDate, formatFullDate, getRelativeTime } from '../../utils/format';
 import { Card, Button, Modal, Textarea, Skeleton, LeaveRequestStatusBadge } from '../../components/common';
 import { getApiError } from '../../api/client';
@@ -11,7 +11,7 @@ import { useToast } from '../../components/common/Toast';
 import type { LeaveRequest, LeaveRequestStatus } from '../../types';
 
 export function ManagerLeavePage() {
-  const { data: requests, isLoading, refetch } = useLeaveRequests();
+  const { data: requests, isLoading, refetch } = useManagerLeaveRequests();
   const approveRequest = useApproveLeaveRequest();
   const rejectRequest = useRejectLeaveRequest();
   const toast = useToast();

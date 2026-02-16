@@ -7,9 +7,9 @@ from decimal import Decimal
 from django.db.models import Q, Sum, F
 from django.utils import timezone
 
-from core.models import EmployeeProfile
+from core.models import EmployeeProfile, LegalEntity
 from core.permissions import IsOrgAdmin, IsManagerOrAdmin
-from core.serializers import EmployeeProfileSerializer
+from core.serializers import EmployeeProfileSerializer, LegalEntitySerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
 
@@ -72,6 +72,23 @@ class HRPeopleListView(generics.ListAPIView):
             queryset = queryset.filter(manager_id=manager_id)
 
         return queryset
+
+
+class HRLegalEntityListView(generics.ListAPIView):
+    """
+    List legal entities in the organization (HR/Manager).
+    """
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = LegalEntitySerializer
+    pagination_class = None
+
+    @extend_schema(
+        summary='List legal entities',
+        description='Retrieve legal entities for the organization'
+    )
+    def get_queryset(self):
+        employee = self.request.user.employee_profile
+        return LegalEntity.objects.filter(org=employee.org).order_by('name', 'id')
 
 
 class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
@@ -341,7 +358,7 @@ class HRLeaveRequestListView(generics.ListAPIView):
         employee = self.request.user.employee_profile
         queryset = LeaveRequest.objects.filter(org=employee.org).select_related(
             'employee__user', 'leave_type', 'approver__user'
-        ).order_by('-created_at', '-id')
+        ).order_by('-start_date', '-id')
 
         # Status filter
         req_status = self.request.query_params.get('status')

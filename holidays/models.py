@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
-from core.models import Org
+from django.db.models import Q
+from core.models import LegalEntity, Org
 
 
 class Holiday(models.Model):
@@ -11,6 +12,13 @@ class Holiday(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     org = models.ForeignKey(Org, on_delete=models.CASCADE, related_name='holidays')
+    legal_entity = models.ForeignKey(
+        LegalEntity,
+        on_delete=models.CASCADE,
+        related_name='holidays',
+        null=True,
+        blank=True,
+    )
     date = models.DateField()
     name = models.CharField(max_length=255)
     country_code = models.CharField(max_length=2, default='NG')
@@ -23,4 +31,15 @@ class Holiday(models.Model):
 
     class Meta:
         db_table = 'holidays'
-        unique_together = [['org', 'date', 'name', 'country_code']]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['org', 'date', 'name', 'country_code'],
+                condition=Q(legal_entity__isnull=True),
+                name='uniq_org_holiday_global',
+            ),
+            models.UniqueConstraint(
+                fields=['org', 'legal_entity', 'date', 'name', 'country_code'],
+                condition=Q(legal_entity__isnull=False),
+                name='uniq_org_holiday_entity',
+            ),
+        ]

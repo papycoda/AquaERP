@@ -25,6 +25,7 @@ export const queryKeys = {
   leaveTypes: ['leave', 'types'] as const,
   leaveBalances: ['leave', 'balances'] as const,
   leaveRequests: ['leave', 'requests'] as const,
+  managerLeaveRequests: ['leave', 'requests', 'team'] as const,
   leaveRequest: (id: string) => ['leave', 'requests', id] as const,
 
   // Exceptions
@@ -33,11 +34,14 @@ export const queryKeys = {
 
   // HR
   hrPeople: ['hr', 'people'] as const,
+  hrLegalEntities: ['hr', 'legal-entities'] as const,
   hrLeaveRequests: ['hr', 'leave', 'requests'] as const,
   hrLeaveBalances: ['hr', 'leave', 'balances'] as const,
   hrLeaveTypes: ['hr', 'leave', 'types'] as const,
   hrClients: ['hr', 'work', 'clients'] as const,
   hrProjects: ['hr', 'work', 'projects'] as const,
-  hrHolidays: (year?: number) => ['hr', 'holidays', year ?? 'all'] as const,
+  hrHolidays: (year?: number, legalEntity?: string) => ['hr', 'holidays', year ?? 'all', legalEntity ?? 'all'] as const,
+  hrHolidayImpact: (startDate?: string, endDate?: string, legalEntity?: string) =>
+    ['hr', 'holidays', 'impact', startDate ?? '', endDate ?? '', legalEntity ?? 'all'] as const,
   hrOpenExceptions: ['hr', 'exceptions', 'open'] as const
 };

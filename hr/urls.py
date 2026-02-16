@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     # People Management
+    path('legal-entities/', views.HRLegalEntityListView.as_view(), name='hr_legal_entities_list'),
     path('people/', views.HRPeopleListView.as_view(), name='hr_people_list'),
     path('people/<uuid:id>/', views.HRPeopleDetailView.as_view(), name='hr_people_detail'),
 

@@ -236,7 +236,15 @@ export function useLeaveBalances() {
 export function useLeaveRequests() {
   return useQuery({
     queryKey: queryKeys.leaveRequests,
-    queryFn: () => opsApi.managerLeave.listRequests(),
+    queryFn: () => leaveApi.getRequests(),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useManagerLeaveRequests() {
+  return useQuery({
+    queryKey: queryKeys.managerLeaveRequests,
+    queryFn: () => opsApi.managerLeave.listRequests('team'),
     staleTime: 2 * 60 * 1000
   });
 }
@@ -324,6 +332,14 @@ export function useHrPeople() {
     queryKey: queryKeys.hrPeople,
     queryFn: () => opsApi.hr.listPeople(),
     staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useHrLegalEntities() {
+  return useQuery({
+    queryKey: queryKeys.hrLegalEntities,
+    queryFn: () => opsApi.hr.listLegalEntities(),
+    staleTime: 10 * 60 * 1000
   });
 }
 
@@ -425,11 +441,67 @@ export function useHrProjects() {
   });
 }
 
-export function useHrHolidays(year?: number) {
+export function useHrHolidays(year?: number, legalEntity?: string) {
   return useQuery({
-    queryKey: queryKeys.hrHolidays(year),
-    queryFn: () => opsApi.hr.listHolidays(year),
+    queryKey: queryKeys.hrHolidays(year, legalEntity),
+    queryFn: () => opsApi.hr.listHolidays(year, legalEntity),
     staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrCreateHoliday() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: { date: string; name: string; country_code: string; is_public: boolean; legal_entity?: string | null }) =>
+      opsApi.hr.createHoliday(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'holidays'] });
+    }
+  });
+}
+
+export function useHrUpdateHoliday() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<{ date: string; name: string; country_code: string; is_public: boolean; legal_entity?: string | null }> }) =>
+      opsApi.hr.updateHoliday(id, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'holidays'] });
+    }
+  });
+}
+
+export function useHrDeleteHoliday() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => opsApi.hr.deleteHoliday(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'holidays'] });
+    }
+  });
+}
+
+export function useHrImportHolidays() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: { year: number; country_code: string; legal_entity?: string | null }) =>
+      opsApi.hr.importHolidays(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'holidays'] });
+    }
+  });
+}
+
+export function useHrHolidayImpact(startDate?: string, endDate?: string, legalEntity?: string) {
+  return useQuery({
+    queryKey: queryKeys.hrHolidayImpact(startDate, endDate, legalEntity),
+    queryFn: () => opsApi.hr.holidayImpact(startDate as string, endDate as string, legalEntity),
+    enabled: !!startDate && !!endDate,
+    staleTime: 2 * 60 * 1000
   });
 }
 
