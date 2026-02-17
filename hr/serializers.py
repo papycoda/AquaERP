@@ -170,3 +170,161 @@ class HRLeaveBalanceAdjustSerializer(serializers.Serializer):
         allow_null=True,
         help_text="Effective date for the adjustment (defaults to today)"
     )
+
+
+# Assignment serializers for HR module
+from core.serializers import AssignmentSerializer
+from core.models import Assignment
+
+
+class HRAssignmentSerializer(AssignmentSerializer):
+    """Extended serializer for HR assignment management with enriched fields."""
+    employee_email = serializers.CharField(source='employee.user.email', read_only=True)
+    legal_entity_name = serializers.CharField(source='legal_entity.name', read_only=True)
+
+    duration_days = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+
+    class Meta(AssignmentSerializer.Meta):
+        fields = AssignmentSerializer.Meta.fields + [
+            'employee_email', 'legal_entity_name', 'duration_days', 'status'
+        ]
+
+    def get_duration_days(self, obj):
+        """Calculate duration in days from start_date to end_date."""
+        if obj.start_date and obj.end_date:
+            return (obj.end_date - obj.start_date).days
+        return None
+
+    def get_status(self, obj):
+        """Calculate assignment status based on dates and is_active flag."""
+        from datetime import date as date_module
+
+        today = date_module.today()
+
+        if not obj.is_active:
+            return 'ENDED'
+
+        if obj.start_date and obj.end_date:
+            if obj.start_date <= today <= obj.end_date:
+                return 'ACTIVE'
+            elif today < obj.start_date:
+                return 'SCHEDULED'
+            else:  # today > obj.end_date
+                return 'ENDED'
+        elif obj.start_date and not obj.end_date:
+            if obj.start_date <= today:
+                return 'ACTIVE'
+            else:
+                return 'SCHEDULED'
+        else:
+            return 'ACTIVE' if obj.is_active else 'ENDED'
+
+
+class HRAssignmentCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating new assignments with validation."""
+
+    class Meta:
+        model = Assignment
+        fields = [
+            'employee', 'legal_entity', 'client', 'project', 'site',
+            'policy', 'start_date', 'end_date', 'is_active'
+        ]
+
+    def validate(self, attrs):
+        """Validate assignment data including date range and overlap checks."""
+        start_date = attrs.get('start_date')
+        end_date = attrs.get('end_date')
+
+        # Validate end_date >= start_date
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError({
+                'non_field_errors': ['End date cannot be before start date.']
+            })
+
+        # Validate overlap if dates are present
+        if start_date and end_date:
+            employee = attrs.get('employee')
+            policy = attrs.get('policy')
+
+            from hr.validators import validate_assignment_overlap
+
+            conflicts = validate_assignment_overlap(
+                employee=employee,
+                start_date=start_date,
+                end_date=end_date,
+                policy=policy
+            )
+
+            if conflicts:
+                conflict_details = [
+                    f"Conflict with assignment to {c.project.name} "
+                    f"({c.start_date} to {c.end_date})"
+                    for c in conflicts
+                ]
+                raise serializers.ValidationError({
+                    'non_field_errors': conflict_details
+                })
+
+        return attrs
+
+
+class HRAssignmentUpdateSerializer(HRAssignmentCreateSerializer):
+    """Serializer for updating existing assignments.
+
+    employee, legal_entity, client, project are read-only.
+    Only policy, start_date, end_date, is_active, and site are editable.
+    """
+
+    class Meta(HRAssignmentCreateSerializer.Meta):
+        read_only_fields = ['employee', 'legal_entity', 'client', 'project']
+
+    def validate(self, attrs):
+        """Validate assignment update including overlap checks (excluding self)."""
+        start_date = attrs.get('start_date')
+        end_date = attrs.get('end_date')
+
+        # Use instance values if not provided
+        if start_date is None:
+            start_date = self.instance.start_date
+        if end_date is None:
+            end_date = self.instance.end_date
+
+        # Validate end_date >= start_date
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError({
+                'non_field_errors': ['End date cannot be before start date.']
+            })
+
+        # Validate overlap if dates are present
+        if start_date and end_date:
+            employee = self.instance.employee  # employee is read-only
+            policy = attrs.get('policy', self.instance.policy)
+
+            from hr.validators import validate_assignment_overlap
+
+            conflicts = validate_assignment_overlap(
+                employee=employee,
+                start_date=start_date,
+                end_date=end_date,
+                policy=policy,
+                exclude_id=self.instance.id
+            )
+
+            if conflicts:
+                conflict_details = [
+                    f"Conflict with assignment to {c.project.name} "
+                    f"({c.start_date} to {c.end_date})"
+                    for c in conflicts
+                ]
+                raise serializers.ValidationError({
+                    'non_field_errors': conflict_details
+                })
+
+        return attrs
+
+
+class HREndAssignmentSerializer(serializers.Serializer):
+    """Simple serializer for ending an assignment."""
+    end_date = serializers.DateField(required=False, allow_null=True)
+    reason = serializers.CharField(required=False, max_length=500, allow_blank=True)

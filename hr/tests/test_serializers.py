@@ -1,0 +1,404 @@
+"""Tests for hr serializers."""
+from django.test import TestCase
+from datetime import date, timedelta
+from core.models import (
+    Assignment, EmployeeProfile, Client, Project, LegalEntity, ClientSite, Org, User
+)
+from hr.serializers import (
+    HRAssignmentSerializer,
+    HRAssignmentCreateSerializer,
+    HRAssignmentUpdateSerializer,
+    HREndAssignmentSerializer
+)
+
+
+class HRAssignmentSerializerTests(TestCase):
+    """Tests for HRAssignmentSerializer."""
+
+    def setUp(self):
+        """Set up test data."""
+        self.org = Org.objects.create(name="Test Org")
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name="Test Entity",
+            code="ENT01"
+        )
+        self.user = User.objects.create_user(
+            email='test@example.com',
+            first_name='Test',
+            last_name='User',
+        )
+        self.employee = EmployeeProfile.objects.get(user=self.user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.save()
+        Assignment.objects.filter(employee=self.employee).delete()
+
+        self.client = Client.objects.create(
+            org=self.org,
+            name="Test Client"
+        )
+        self.project = Project.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Project"
+        )
+        self.site = ClientSite.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Site"
+        )
+
+    def test_hr_assignment_serializer_includes_enriched_fields(self):
+        """Test HRAssignmentSerializer includes all enriched fields."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date(2026, 2, 1),
+            end_date=date(2026, 2, 28),
+            is_active=True
+        )
+        serializer = HRAssignmentSerializer(assignment)
+        data = serializer.data
+
+        # Check base fields exist
+        self.assertIn('id', data)
+        self.assertEqual(data['employee_name'], 'Test User')
+        self.assertEqual(data['employee_email'], 'test@example.com')
+        self.assertEqual(data['legal_entity_name'], 'Test Entity')
+        self.assertEqual(data['client_name'], 'Test Client')
+        self.assertEqual(data['project_name'], 'Test Project')
+        self.assertEqual(data['site_name'], 'Test Site')
+        self.assertEqual(data['duration_days'], 27)
+        self.assertIn('status', data)
+
+    def test_status_calculation_active(self):
+        """Test status calculation for ACTIVE assignment."""
+        today = date.today()
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=today - timedelta(days=5),
+            end_date=today + timedelta(days=5),
+            is_active=True
+        )
+        serializer = HRAssignmentSerializer(assignment)
+        self.assertEqual(serializer.data['status'], 'ACTIVE')
+
+    def test_status_calculation_scheduled(self):
+        """Test status calculation for SCHEDULED assignment."""
+        future_start = date.today() + timedelta(days=10)
+        future_end = date.today() + timedelta(days=20)
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=future_start,
+            end_date=future_end,
+            is_active=True
+        )
+        serializer = HRAssignmentSerializer(assignment)
+        self.assertEqual(serializer.data['status'], 'SCHEDULED')
+
+    def test_status_calculation_ended(self):
+        """Test status calculation for ENDED assignment."""
+        past_end = date.today() - timedelta(days=10)
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=past_end - timedelta(days=20),
+            end_date=past_end,
+            is_active=True
+        )
+        serializer = HRAssignmentSerializer(assignment)
+        self.assertEqual(serializer.data['status'], 'ENDED')
+
+    def test_duration_days_calculation(self):
+        """Test duration_days calculation."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date(2026, 2, 1),
+            end_date=date(2026, 2, 10),
+            is_active=True
+        )
+        serializer = HRAssignmentSerializer(assignment)
+        self.assertEqual(serializer.data['duration_days'], 9)
+
+
+class HRAssignmentCreateSerializerTests(TestCase):
+    """Tests for HRAssignmentCreateSerializer."""
+
+    def setUp(self):
+        """Set up test data."""
+        self.org = Org.objects.create(name="Test Org")
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name="Test Entity",
+            code="ENT01"
+        )
+        self.user = User.objects.create_user(
+            email='test@example.com',
+            first_name='Test',
+            last_name='User',
+        )
+        self.employee = EmployeeProfile.objects.get(user=self.user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.save()
+        Assignment.objects.filter(employee=self.employee).delete()
+
+        self.client = Client.objects.create(
+            org=self.org,
+            name="Test Client"
+        )
+        self.project = Project.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Project"
+        )
+        self.site = ClientSite.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Site"
+        )
+
+    def test_date_range_validation_end_before_start(self):
+        """Test validation fails when end_date is before start_date."""
+        data = {
+            'employee': self.employee.id,
+            'legal_entity': self.legal_entity.id,
+            'client': self.client.id,
+            'project': self.project.id,
+            'site': self.site.id,
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': date(2026, 3, 1),
+            'end_date': date(2026, 2, 1),
+            'is_active': True
+        }
+        serializer = HRAssignmentCreateSerializer(data=data)
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('non_field_errors', serializer.errors)
+
+    def test_date_range_validation_overlap_detection(self):
+        """Test validation detects overlapping assignments."""
+        # Create existing assignment
+        Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.STRICT_SITE,
+            start_date=date(2026, 2, 15),
+            end_date=date(2026, 3, 15),
+            is_active=True
+        )
+
+        # Try to create overlapping assignment
+        data = {
+            'employee': self.employee.id,
+            'legal_entity': self.legal_entity.id,
+            'client': self.client.id,
+            'project': self.project.id,
+            'site': self.site.id,
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': date(2026, 2, 1),
+            'end_date': date(2026, 2, 28),
+            'is_active': True
+        }
+        serializer = HRAssignmentCreateSerializer(data=data)
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('non_field_errors', serializer.errors)
+
+    def test_date_range_validation_adhoc_can_overlap(self):
+        """Test validation allows ADHOC to overlap with ADHOC."""
+        # Create existing ADHOC assignment
+        Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.ADHOC,
+            start_date=date(2026, 2, 15),
+            end_date=date(2026, 3, 15),
+            is_active=True
+        )
+
+        # Try to create overlapping ADHOC assignment
+        data = {
+            'employee': self.employee.id,
+            'legal_entity': self.legal_entity.id,
+            'client': self.client.id,
+            'project': self.project.id,
+            'site': self.site.id,
+            'policy': Assignment.Policy.ADHOC,
+            'start_date': date(2026, 2, 1),
+            'end_date': date(2026, 2, 28),
+            'is_active': True
+        }
+        serializer = HRAssignmentCreateSerializer(data=data)
+        self.assertTrue(serializer.is_valid())
+
+    def test_create_valid_assignment(self):
+        """Test creating a valid assignment."""
+        data = {
+            'employee': self.employee.id,
+            'legal_entity': self.legal_entity.id,
+            'client': self.client.id,
+            'project': self.project.id,
+            'site': self.site.id,
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': date(2026, 2, 1),
+            'end_date': date(2026, 2, 28),
+            'is_active': True
+        }
+        serializer = HRAssignmentCreateSerializer(data=data)
+        self.assertTrue(serializer.is_valid())
+        assignment = serializer.save(org=self.org)
+        self.assertIsNotNone(assignment.id)
+        self.assertEqual(assignment.employee, self.employee)
+
+
+class HRAssignmentUpdateSerializerTests(TestCase):
+    """Tests for HRAssignmentUpdateSerializer."""
+
+    def setUp(self):
+        """Set up test data."""
+        self.org = Org.objects.create(name="Test Org")
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name="Test Entity",
+            code="ENT01"
+        )
+        self.user = User.objects.create_user(
+            email='test@example.com',
+            first_name='Test',
+            last_name='User',
+        )
+        self.employee = EmployeeProfile.objects.get(user=self.user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.save()
+        Assignment.objects.filter(employee=self.employee).delete()
+
+        self.client = Client.objects.create(
+            org=self.org,
+            name="Test Client"
+        )
+        self.project = Project.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Project"
+        )
+        self.site = ClientSite.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Site"
+        )
+
+        self.assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            site=self.site,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date(2026, 2, 1),
+            end_date=date(2026, 2, 28),
+            is_active=True
+        )
+
+    def test_update_serializer_read_only_fields(self):
+        """Test that certain fields are read-only in update serializer."""
+        serializer = HRAssignmentUpdateSerializer(self.assignment)
+        data = serializer.data
+        # Check that the fields exist but should be read-only
+        self.assertIn('employee', data)
+        self.assertIn('legal_entity', data)
+        self.assertIn('client', data)
+        self.assertIn('project', data)
+
+    def test_update_editable_fields(self):
+        """Test updating editable fields."""
+        new_site = ClientSite.objects.create(
+            org=self.org,
+            client=self.client,
+            name="New Site"
+        )
+        data = {
+            'site': new_site.id,
+            'start_date': date(2026, 3, 1),
+            'end_date': date(2026, 3, 31),
+            'is_active': False
+        }
+        serializer = HRAssignmentUpdateSerializer(
+            self.assignment,
+            data=data,
+            partial=True
+        )
+        self.assertTrue(serializer.is_valid())
+        updated = serializer.save()
+        self.assertEqual(updated.site, new_site)
+        self.assertEqual(updated.start_date, date(2026, 3, 1))
+
+
+class HREndAssignmentSerializerTests(TestCase):
+    """Tests for HREndAssignmentSerializer."""
+
+    def test_end_assignment_serializer_fields(self):
+        """Test HREndAssignmentSerializer has correct fields."""
+        data = {
+            'end_date': date(2026, 2, 15),
+            'reason': 'Project completed successfully'
+        }
+        serializer = HREndAssignmentSerializer(data=data)
+        self.assertTrue(serializer.is_valid())
+        self.assertEqual(serializer.validated_data['end_date'], date(2026, 2, 15))
+        self.assertEqual(serializer.validated_data['reason'], 'Project completed successfully')
+
+    def test_end_assignment_serializer_optional_fields(self):
+        """Test that all fields in HREndAssignmentSerializer are optional."""
+        serializer = HREndAssignmentSerializer(data={})
+        self.assertTrue(serializer.is_valid())
+        self.assertNotIn('end_date', serializer.validated_data)
+        self.assertNotIn('reason', serializer.validated_data)
+
+    def test_end_assignment_reason_max_length(self):
+        """Test reason field max length validation."""
+        # Create a reason longer than 500 characters
+        long_reason = 'A' * 501
+        data = {'reason': long_reason}
+        serializer = HREndAssignmentSerializer(data=data)
+        self.assertFalse(serializer.is_valid())
