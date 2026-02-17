@@ -268,6 +268,13 @@ class HRAssignmentCreateSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    def create(self, validated_data):
+        """Create a new assignment for the organization."""
+        # If org is not already in validated_data, get it from request context
+        if 'org' not in validated_data:
+            validated_data['org'] = self.context['request'].user.employee_profile.org
+        return super().create(validated_data)
+
 
 class HRAssignmentUpdateSerializer(HRAssignmentCreateSerializer):
     """Serializer for updating existing assignments.

@@ -20,4 +20,9 @@ urlpatterns = [
 
     # Leave Requests (HR view - all org requests)
     path('leave/requests/', views.HRLeaveRequestListView.as_view(), name='hr_leave_requests_list'),
+
+    # Assignment Management
+    path('assignments/', views.HRAssignmentListView.as_view(), name='hr_assignments_list'),
+    path('assignments/<uuid:id>/', views.HRAssignmentDetailView.as_view(), name='hr_assignment_detail'),
+    path('assignments/<uuid:id>/end/', views.HREndAssignmentView.as_view(), name='hr_assignment_end'),
 ]

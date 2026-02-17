@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum, F
 from django.utils import timezone
 
-from core.models import EmployeeProfile, LegalEntity
+from core.models import EmployeeProfile, LegalEntity, Assignment
 from core.permissions import IsOrgAdmin, IsManagerOrAdmin
 from core.serializers import EmployeeProfileSerializer, LegalEntitySerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
@@ -19,6 +19,10 @@ from .serializers import (
     HRLeaveTypeSerializer,
     HRLeaveBalanceDetailSerializer,
     HRLeaveBalanceAdjustSerializer,
+    HRAssignmentSerializer,
+    HRAssignmentCreateSerializer,
+    HRAssignmentUpdateSerializer,
+    HREndAssignmentSerializer,
 )
 
 
@@ -384,3 +388,177 @@ class HRLeaveRequestListView(generics.ListAPIView):
             queryset = queryset.filter(start_date__lte=start_date_to)
 
         return queryset
+
+
+class HRAssignmentListView(generics.ListCreateAPIView):
+    """
+    List and create assignments (HR/Manager only).
+    GET: List assignments with filters
+    POST: Create a new assignment
+    """
+    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+
+    @extend_schema(
+        summary='List assignments (HR)',
+        description='Retrieve assignments with optional filters'
+    )
+    def get_serializer_class(self):
+        """Return appropriate serializer based on request method."""
+        if self.request.method == 'POST':
+            return HRAssignmentCreateSerializer
+        return HRAssignmentSerializer
+
+    def get_queryset(self):
+        """Filter assignments by org and query parameters."""
+        employee = self.request.user.employee_profile
+        queryset = Assignment.objects.filter(org=employee.org).select_related(
+            'employee__user', 'legal_entity', 'client', 'project', 'site'
+        ).order_by('-created_at', '-id')
+
+        # Employee filter
+        employee_id = self.request.query_params.get('employee_id')
+        if employee_id:
+            queryset = queryset.filter(employee_id=employee_id)
+
+        # Client filter
+        client_id = self.request.query_params.get('client_id')
+        if client_id:
+            queryset = queryset.filter(client_id=client_id)
+
+        # Project filter
+        project_id = self.request.query_params.get('project_id')
+        if project_id:
+            queryset = queryset.filter(project_id=project_id)
+
+        # Active status filter
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+
+        # Search filter (by project name)
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            queryset = queryset.filter(project__name__icontains=search)
+
+        return queryset
+
+    @extend_schema(
+        summary='Create assignment',
+        description='Create a new assignment (HR/Manager only)'
+    )
+    def post(self, request, *args, **kwargs):
+        """Create a new assignment and return HRAssignmentSerializer data."""
+        serializer = HRAssignmentCreateSerializer(
+            data=request.data,
+            context={'request': request}
+        )
+        serializer.is_valid(raise_exception=True)
+        assignment = serializer.save()
+
+        # Return the full assignment data
+        response_serializer = HRAssignmentSerializer(assignment)
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+
+class HRAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    Retrieve, update or delete a specific assignment (HR Admin only).
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    lookup_field = 'id'
+
+    @extend_schema(
+        summary='Get assignment details',
+        description='Retrieve details of a specific assignment'
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Update assignment',
+        description='Update an existing assignment (HR Admin only)'
+    )
+    def patch(self, request, *args, **kwargs):
+        return super().patch(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Delete assignment',
+        description='Delete an assignment (HR Admin only)'
+    )
+    def delete(self, request, *args, **kwargs):
+        return super().delete(request, *args, **kwargs)
+
+    def get_serializer_class(self):
+        """Return appropriate serializer based on request method."""
+        if self.request.method in ['PUT', 'PATCH']:
+            return HRAssignmentUpdateSerializer
+        return HRAssignmentSerializer
+
+    def get_queryset(self):
+        """Filter assignments by org."""
+        employee = self.request.user.employee_profile
+        return Assignment.objects.filter(org=employee.org)
+
+
+class HREndAssignmentView(generics.GenericAPIView):
+    """
+    End an active assignment (HR Admin only).
+    Sets is_active=False and creates an audit log.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HREndAssignmentSerializer
+
+    @extend_schema(
+        summary='End assignment',
+        description='End an active assignment by setting is_active=False (HR Admin only)'
+    )
+    def post(self, request, id):
+        """End an assignment and create audit log."""
+        from audit.services import log_action
+
+        hr_employee = request.user.employee_profile
+
+        try:
+            assignment = Assignment.objects.get(id=id, org=hr_employee.org)
+        except Assignment.DoesNotExist:
+            return Response(
+                {'error': 'Assignment not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Store old state for audit
+        old_state = {
+            'is_active': assignment.is_active,
+            'end_date': str(assignment.end_date) if assignment.end_date else None
+        }
+
+        # Update end_date if provided
+        end_date = serializer.validated_data.get('end_date')
+        if end_date:
+            assignment.end_date = end_date
+
+        # Set is_active to False
+        assignment.is_active = False
+        assignment.save()
+
+        # Create audit log
+        log_action(
+            org=hr_employee.org,
+            actor=hr_employee,
+            action='end_assignment',
+            entity_type='Assignment',
+            entity_id=assignment.id,
+            before=old_state,
+            after={
+                'is_active': False,
+                'end_date': str(assignment.end_date) if assignment.end_date else None,
+                'reason': serializer.validated_data.get('reason', '')
+            }
+        )
+
+        # Return updated assignment
+        response_serializer = HRAssignmentSerializer(assignment)
+        return Response(response_serializer.data)

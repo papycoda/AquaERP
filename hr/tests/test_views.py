@@ -1,0 +1,362 @@
+"""Tests for hr views."""
+from django.test import TestCase
+from datetime import date, timedelta
+from rest_framework.test import APIClient
+from core.models import Assignment, EmployeeProfile, Client, Project, LegalEntity, Org, User
+from django.urls import reverse
+
+
+class HRAssignmentViewTests(TestCase):
+    """Tests for HR Assignment views."""
+
+    def setUp(self):
+        """Set up test data."""
+        self.org = Org.objects.create(name="Test Org")
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name="Test Entity",
+            code="ENT01"
+        )
+        # Create admin user
+        self.admin_user = User.objects.create_user(
+            email='admin@example.com',
+            first_name='Admin',
+            last_name='User',
+            password='testpass123'
+        )
+        self.admin = EmployeeProfile.objects.get(user=self.admin_user)
+        self.admin.org = self.org
+        self.admin.primary_legal_entity = self.legal_entity
+        self.admin.role = EmployeeProfile.Role.ADMIN
+        self.admin.save()
+
+        # Create manager user
+        self.manager_user = User.objects.create_user(
+            email='manager@example.com',
+            first_name='Manager',
+            last_name='User',
+            password='testpass123'
+        )
+        self.manager = EmployeeProfile.objects.get(user=self.manager_user)
+        self.manager.org = self.org
+        self.manager.primary_legal_entity = self.legal_entity
+        self.manager.role = EmployeeProfile.Role.MANAGER
+        self.manager.save()
+
+        # Create regular employee
+        self.employee_user = User.objects.create_user(
+            email='employee@example.com',
+            first_name='Employee',
+            last_name='User',
+            password='testpass123'
+        )
+        self.employee = EmployeeProfile.objects.get(user=self.employee_user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.manager = self.manager
+        self.employee.save()
+        # Clear any existing assignments for the test org
+        Assignment.objects.filter(org=self.org).delete()
+
+        self.client = Client.objects.create(
+            org=self.org,
+            name="Test Client"
+        )
+        self.project = Project.objects.create(
+            org=self.org,
+            client=self.client,
+            name="Test Project"
+        )
+
+        self.api_client = APIClient()
+
+    def test_list_assignments_returns_empty_list(self):
+        """Test that listing assignments returns empty list when no assignments exist."""
+        self.api_client.force_authenticate(user=self.admin_user)
+        response = self.api_client.get('/api/hr/assignments/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['results'] if 'results' in response.data else response.data, [])
+
+    def test_create_assignment_success(self):
+        """Test creating a new assignment successfully."""
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        payload = {
+            'employee': str(self.employee.id),
+            'legal_entity': str(self.legal_entity.id),
+            'client': str(self.client.id),
+            'project': str(self.project.id),
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': '2026-02-01',
+            'end_date': '2026-02-28',
+            'is_active': True
+        }
+
+        response = self.api_client.post('/api/hr/assignments/', payload, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertIn('id', response.data)
+        self.assertEqual(str(response.data['employee']), str(self.employee.id))
+        self.assertEqual(response.data['policy'], Assignment.Policy.CAPTURE_ONLY)
+        self.assertEqual(response.data['is_active'], True)
+
+        # Verify assignment was created in DB
+        assignment = Assignment.objects.get(id=response.data['id'])
+        self.assertEqual(assignment.employee, self.employee)
+
+    def test_end_assignment_success(self):
+        """Test ending an assignment successfully."""
+        # Create an active assignment
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        payload = {
+            'end_date': str(date.today()),
+            'reason': 'Project completed'
+        }
+
+        response = self.api_client.post(f'/api/hr/assignments/{assignment.id}/end/', payload, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['is_active'], False)
+
+        # Verify assignment was updated in DB
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.is_active, False)
+
+    def test_list_assignments_filters_by_employee(self):
+        """Test that listing assignments can be filtered by employee_id."""
+        # Create assignment for self.employee
+        Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        # Create another employee and assignment
+        other_user = User.objects.create_user(
+            email='other@example.com',
+            first_name='Other',
+            last_name='Employee',
+        )
+        other_employee = EmployeeProfile.objects.get(user=other_user)
+        other_employee.org = self.org
+        other_employee.primary_legal_entity = self.legal_entity
+        other_employee.save()
+
+        Assignment.objects.create(
+            org=self.org,
+            employee=other_employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.ADHOC,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        # Filter by employee_id
+        response = self.api_client.get(f'/api/hr/assignments/?employee_id={self.employee.id}')
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+        self.assertEqual(len(results), 1)
+        self.assertEqual(str(results[0]['employee']), str(self.employee.id))
+
+    def test_list_assignments_filters_by_is_active(self):
+        """Test that listing assignments can be filtered by is_active."""
+        # Create active assignment
+        Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        # Create inactive assignment
+        Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.STRICT_SITE,
+            start_date=date.today() - timedelta(days=60),
+            end_date=date.today() - timedelta(days=30),
+            is_active=False
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        # Filter for active only
+        response = self.api_client.get('/api/hr/assignments/?is_active=true')
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]['is_active'])
+
+    def test_get_assignment_detail_success(self):
+        """Test retrieving a specific assignment."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        response = self.api_client.get(f'/api/hr/assignments/{assignment.id}/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(str(response.data['id']), str(assignment.id))
+
+    def test_update_assignment_success(self):
+        """Test updating an assignment."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        payload = {
+            'policy': Assignment.Policy.STRICT_SITE,
+            'is_active': False
+        }
+
+        response = self.api_client.patch(f'/api/hr/assignments/{assignment.id}/', payload, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['policy'], Assignment.Policy.STRICT_SITE)
+
+        # Verify update in DB
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.policy, Assignment.Policy.STRICT_SITE)
+
+    def test_delete_assignment_success(self):
+        """Test deleting an assignment."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.admin_user)
+
+        response = self.api_client.delete(f'/api/hr/assignments/{assignment.id}/')
+
+        self.assertEqual(response.status_code, 204)
+
+        # Verify deletion in DB
+        self.assertFalse(Assignment.objects.filter(id=assignment.id).exists())
+
+    def test_manager_can_list_assignments(self):
+        """Test that managers can list assignments."""
+        self.api_client.force_authenticate(user=self.manager_user)
+        response = self.api_client.get('/api/hr/assignments/')
+        self.assertEqual(response.status_code, 200)
+
+    def test_employee_cannot_list_assignments(self):
+        """Test that regular employees cannot list assignments."""
+        self.api_client.force_authenticate(user=self.employee_user)
+        response = self.api_client.get('/api/hr/assignments/')
+        self.assertEqual(response.status_code, 403)
+
+    def test_employee_cannot_create_assignment(self):
+        """Test that regular employees cannot create assignments."""
+        self.api_client.force_authenticate(user=self.employee_user)
+
+        payload = {
+            'employee': str(self.employee.id),
+            'legal_entity': str(self.legal_entity.id),
+            'client': str(self.client.id),
+            'project': str(self.project.id),
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+        }
+
+        response = self.api_client.post('/api/hr/assignments/', payload, format='json')
+        self.assertEqual(response.status_code, 403)
+
+    def test_employee_cannot_end_assignment(self):
+        """Test that regular employees cannot end assignments."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.employee_user)
+
+        response = self.api_client.post(f'/api/hr/assignments/{assignment.id}/end/', {})
+        self.assertEqual(response.status_code, 403)
+
+    def test_manager_cannot_end_assignment(self):
+        """Test that managers cannot end assignments (only admins)."""
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            policy=Assignment.Policy.CAPTURE_ONLY,
+            start_date=date.today(),
+            end_date=date.today() + timedelta(days=30),
+            is_active=True
+        )
+
+        self.api_client.force_authenticate(user=self.manager_user)
+
+        response = self.api_client.post(f'/api/hr/assignments/{assignment.id}/end/', {})
+        self.assertEqual(response.status_code, 403)
