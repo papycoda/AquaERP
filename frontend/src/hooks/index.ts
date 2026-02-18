@@ -4,3 +4,4 @@ export { useOfflineQueue } from './useOfflineQueue';
 export { useWeekPicker } from './useWeekPicker';
 
 export * from './queries';
+export * from './hrAssignments';
