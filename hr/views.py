@@ -1,11 +1,12 @@
 """Views for HR module."""
+from datetime import datetime
+
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from decimal import Decimal
-from django.db.models import Q, Sum, F
-from django.utils import timezone
+from django.db.models import Q, Sum
 
 from core.models import EmployeeProfile, LegalEntity, Assignment
 from core.permissions import IsOrgAdmin, IsManagerOrAdmin
@@ -233,10 +234,16 @@ class HRLeaveBalanceListView(generics.ListAPIView):
         # Year filter
         year = self.request.query_params.get('year')
         if year:
-            queryset = queryset.filter(year=int(year))
+            try:
+                year_int = int(year)
+            except (ValueError, TypeError):
+                return Response(
+                    {'error': 'Invalid year parameter. Must be an integer.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            queryset = queryset.filter(year=year_int)
         else:
             # Default to current year
-            from datetime import datetime
             queryset = queryset.filter(year=datetime.now().year)
 
         # Employee filter
@@ -465,6 +472,7 @@ class HRAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     Retrieve, update or delete a specific assignment (HR Admin only).
     """
     permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HRAssignmentSerializer
     lookup_field = 'id'
 
     @extend_schema(
@@ -497,7 +505,7 @@ class HRAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         """Filter assignments by org."""
         employee = self.request.user.employee_profile
-        return Assignment.objects.filter(org=employee.org)
+        return Assignment.objects.filter(org=employee.org).order_by('-created_at')
 
 
 class HREndAssignmentView(generics.GenericAPIView):
