@@ -47,6 +47,33 @@ export interface LoginResponse {
   user: CurrentUser;
 }
 
+export type TeamMemberCurrentStatus = 'PRESENT' | 'ABSENT' | 'ON_LEAVE';
+
+export interface ManagerTeamMemberStatus {
+  id: string;
+  name: string;
+  avatar_url?: string | null;
+  status: TeamMemberCurrentStatus;
+  clocked_in_at?: string | null;
+  clocked_out_at?: string | null;
+  minutes_worked: number;
+  on_break: boolean;
+  has_unsubmitted_timesheet: boolean;
+  pending_leave_requests: number;
+}
+
+export interface ManagerTeamStatus {
+  date: string;
+  team_members: ManagerTeamMemberStatus[];
+  summary: {
+    total_team_members: number;
+    present_today: number;
+    absent_today: number;
+    on_leave: number;
+    unsubmitted_timesheets: number;
+  };
+}
+
 // Assignment Types
 export interface Assignment {
   id: string;
@@ -364,6 +391,44 @@ export interface ExceptionFlag {
 
 export interface ExceptionResolve {
   note?: string;
+}
+
+// Assignment Input Types
+export interface AssignmentCreateInput {
+  employee_id?: string;
+  legal_entity: string;
+  client: string;
+  project: string;
+  site?: string;
+  policy: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+  start_date?: string;
+  end_date?: string;
+}
+
+export interface AssignmentUpdateInput {
+  employee_id?: string;
+  legal_entity?: string;
+  client?: string;
+  project?: string;
+  site?: string;
+  policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+  start_date?: string;
+  end_date?: string;
+}
+
+// Assignment End Input
+export interface AssignmentEndInput {
+  id: string;
+  end_date?: string;
+  reason?: string;
+}
+
+// Paginated Response Type
+export interface PaginatedResponse<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
 }
 
 // Queued Event (Offline)
