@@ -56,13 +56,20 @@ export function useOfflineQueue(): UseOfflineQueueReturn {
         }
 
         try {
-          await api.post('/attendance/events/', event.payload);
+          const normalizedPayload = {
+            ...event.payload,
+            lat: typeof event.payload.lat === 'number' ? Number(event.payload.lat.toFixed(7)) : event.payload.lat,
+            lng: typeof event.payload.lng === 'number' ? Number(event.payload.lng.toFixed(7)) : event.payload.lng,
+            accuracy_m: typeof event.payload.accuracy_m === 'number' ? Math.round(event.payload.accuracy_m) : event.payload.accuracy_m
+          };
+
+          await api.post('/attendance/events/', normalizedPayload);
           removeQueuedEvent(event.id);
         } catch (error) {
-          const apiError = error as { response?: { status?: number; data?: { error?: string } } };
+          const apiError = error as { response?: { status?: number; data?: { error?: string; detail?: string } } };
           const statusCode = apiError.response?.status;
           const isClientError = typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500;
-          const errorMessage = apiError.response?.data?.error || 'Unknown error';
+          const errorMessage = apiError.response?.data?.error || apiError.response?.data?.detail || 'Unknown error';
 
           updateQueuedEvent(event.id, errorMessage);
           const updated = getQueuedEvents().find((queuedEvent) => queuedEvent.id === event.id);

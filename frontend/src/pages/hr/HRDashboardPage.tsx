@@ -13,20 +13,22 @@ export function HRDashboardPage() {
   const openExceptions = useHrOpenExceptions();
 
   const staffCount =
-    people.isLoading ? '...' : people.data?.available ? people.data.data.length : '—';
+    people.isLoading ? '...' : people.data?.available ? people.data.data.length : '-';
 
   const pendingLeaveCount =
     leaveRequests.isLoading
       ? '...'
       : leaveRequests.data?.available
         ? leaveRequests.data.data.filter((r) => r.status === 'PENDING').length
-        : '—';
+        : '-';
 
   const openExceptionsCount =
-    openExceptions.isLoading ? '...' : openExceptions.data?.available ? openExceptions.data.data.length : '—';
+    openExceptions.isLoading ? '...' : openExceptions.data?.available ? openExceptions.data.data.length : '-';
 
   const showNotAvailable =
-    people.data?.available === false || leaveRequests.data?.available === false || openExceptions.data?.available === false;
+    people.data?.available === false ||
+    leaveRequests.data?.available === false ||
+    openExceptions.data?.available === false;
 
   return (
     <div className="space-y-6">
@@ -40,10 +42,10 @@ export function HRDashboardPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-4">
-        <StatCard label="Staff Count" value={staffCount} icon="PE" color="blue" onClick={() => navigate('/app/hr/people')} />
-        <StatCard label="Active Assignments" value="—" icon="ASG" color="green" onClick={() => navigate('/app/hr/work/assignments')} />
-        <StatCard label="Leave Requests (Pending)" value={pendingLeaveCount} icon="LV" color="yellow" onClick={() => navigate('/app/hr/leave/requests')} />
-        <StatCard label="Open Exceptions" value={openExceptionsCount} icon="EX" color="red" onClick={() => navigate('/app/manager/exceptions')} />
+        <StatCard label="Staff Count" value={staffCount} color="blue" onClick={() => navigate('/app/hr/people')} />
+        <StatCard label="Active Assignments" value="-" color="green" onClick={() => navigate('/app/hr/work/assignments')} />
+        <StatCard label="Leave Requests (Pending)" value={pendingLeaveCount} color="yellow" onClick={() => navigate('/app/hr/leave/requests')} />
+        <StatCard label="Open Exceptions" value={openExceptionsCount} color="red" onClick={() => navigate('/app/manager/exceptions')} />
       </div>
 
       <Card title="Shortcuts" subtitle="Jump to common HR screens">
@@ -71,7 +73,7 @@ export function HRDashboardPage() {
         </div>
       </Card>
 
-      <Card title="What’s Next" subtitle="Endpoints needed to fully unlock HR">
+      <Card title="What's Next" subtitle="Endpoints needed to fully unlock HR">
         <div className="space-y-2 text-sm text-gray-600">
           <p>- Staff directory endpoint for cross-org search + edits</p>
           <p>- Active assignments summary + assignment creation wizard endpoints</p>

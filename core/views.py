@@ -288,7 +288,7 @@ class ManagerTeamStatusView(generics.GenericAPIView):
                 minutes_worked = attendance_summary.get('minutes_worked', 0)
 
             # Check for unsubmitted timesheet (current week)
-            from timesheets.models import Timesheet, TimesheetEntry
+            from timesheets.models import Timesheet
             current_week_start = target_date - timedelta(days=target_date.weekday())
             has_unsubmitted = Timesheet.objects.filter(
                 org=manager.org,

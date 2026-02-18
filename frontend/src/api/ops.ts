@@ -19,6 +19,7 @@ import type {
   LeaveBalance,
   LeaveRequest,
   LeaveType,
+  ManagerTeamStatus,
   Project,
   Timesheet
 } from '../types';
@@ -100,6 +101,14 @@ export const opsApi = {
     },
     reject: async (id: string, rejection_reason: string) => {
       const response = await api.post<LeaveRequest>(`/leave/requests/${id}/reject/`, { rejection_reason });
+      return response.data;
+    }
+  },
+
+  managerTeam: {
+    getStatus: async (date?: string) => {
+      const query = date ? `?date=${encodeURIComponent(date)}` : '';
+      const response = await api.get<ManagerTeamStatus>(`/manager/team/status/${query}`);
       return response.data;
     }
   },

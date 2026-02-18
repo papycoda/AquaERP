@@ -1,0 +1,48 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm --prefix frontend install:*)",
+      "Bash(python -m py_compile:*)",
+      "Bash(.venv/Scripts/python.exe:*)",
+      "Bash(C:/Users/Administrator/Documents/Yemi\\\\'s\\\\ Projects/AquaERP/.venv/Scripts/python.exe manage.py test:*)",
+      "Bash(ruff check --fix *)",
+      "Bash(ruff format *)",
+      "Bash(\"C:/Users/Administrator/Documents/Yemi's Projects/AquaERP/.venv/Scripts/python.exe\":*)",
+      "Bash(dir \"C:\\\\Users\\\\Administrator\\\\Documents\\\\Yemi''s Projects\\\\AquaERP\\\\hr\\\\tests\")",
+      "Bash(git show:*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "pattern": "**/*.py",
+        "command": "ruff format {file}",
+        "allowedTools": [
+          "Bash"
+        ],
+        "description": "Ruff format after editing Python files"
+      },
+      {
+        "pattern": "**/*.py",
+        "command": "ruff check --fix {file}",
+        "allowedTools": [
+          "Bash"
+        ],
+        "description": "Ruff lint and auto-fix after editing Python files"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "pattern": "**/.env*",
+        "blockedTools": [
+          "Edit",
+          "Write"
+        ],
+        "description": "Block editing .env files - use local overrides instead"
+      }
+    ]
+  },
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  }
+}

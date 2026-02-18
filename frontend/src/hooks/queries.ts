@@ -2,6 +2,7 @@
  * React Query Hooks
  */
 
+import type { AxiosError } from 'axios';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../api/query-keys';
 import { authApi, assignmentApi, attendanceApi, worklogApi, timesheetApi, leaveApi } from '../api';
@@ -107,9 +108,17 @@ export function useCreateAttendanceEventOffline() {
         const result = await attendanceApi.createEvent(data);
         return { success: true, data: result };
       } catch (error) {
-        // Queue the event for later
-        const queued = queueEvent(data);
-        return { success: false, queued, error };
+        const axiosError = error as AxiosError;
+        const status = axiosError.response?.status;
+        const shouldQueue = typeof status !== 'number' || status >= 500 || status === 429;
+
+        // Queue only retriable failures (offline/network/5xx/429).
+        if (shouldQueue) {
+          const queued = queueEvent(data);
+          return { success: false, queued, error };
+        }
+
+        throw error;
       }
     },
     onSuccess: (result, variables) => {
@@ -246,6 +255,16 @@ export function useManagerLeaveRequests() {
     queryKey: queryKeys.managerLeaveRequests,
     queryFn: () => opsApi.managerLeave.listRequests('team'),
     staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useManagerTeamStatus(date: string) {
+  return useQuery({
+    queryKey: queryKeys.managerTeamStatus(date),
+    queryFn: () => opsApi.managerTeam.getStatus(date),
+    enabled: !!date,
+    staleTime: 60 * 1000,
+    refetchInterval: 60 * 1000
   });
 }
 

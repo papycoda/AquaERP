@@ -26,6 +26,7 @@ export const queryKeys = {
   leaveBalances: ['leave', 'balances'] as const,
   leaveRequests: ['leave', 'requests'] as const,
   managerLeaveRequests: ['leave', 'requests', 'team'] as const,
+  managerTeamStatus: (date?: string) => ['manager', 'team', 'status', date || 'today'] as const,
   leaveRequest: (id: string) => ['leave', 'requests', id] as const,
 
   // Exceptions

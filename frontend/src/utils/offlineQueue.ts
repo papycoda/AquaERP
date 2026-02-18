@@ -14,12 +14,12 @@ const attendanceEventPayloadSchema = z.object({
   assignment_id: z.string().uuid(),
   type: z.enum(['IN', 'OUT', 'BREAK_START', 'BREAK_END']),
   client_ts: z.string().optional(),
-  lat: z.number().min(-90).max(90).optional(),
-  lng: z.number().min(-180).max(180).optional(),
-  accuracy_m: z.number().int().min(0).max(50000).optional(),
+  lat: z.number().min(-90).max(90).optional().nullable(),
+  lng: z.number().min(-180).max(180).optional().nullable(),
+  accuracy_m: z.number().int().min(0).max(50000).optional().nullable(),
   device_id: z.string().min(1).max(64),
-  ip: z.string().max(45).optional(),
-  user_agent: z.string().max(2048).optional()
+  ip: z.string().max(45).optional().nullable(),
+  user_agent: z.string().max(2048).optional().nullable()
 });
 
 const queuedAttendanceEventSchema = z.object({

@@ -42,8 +42,9 @@ export function captureGeolocation(timeoutMs: number = 10000): Promise<Geolocati
         resolve({
           success: true,
           data: {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
+            // Match backend decimal precision: max_digits=10, decimal_places=7.
+            lat: Number(position.coords.latitude.toFixed(7)),
+            lng: Number(position.coords.longitude.toFixed(7)),
             accuracy: Math.round(position.coords.accuracy || 0)
           }
         });

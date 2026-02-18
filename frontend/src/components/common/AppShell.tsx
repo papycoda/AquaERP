@@ -65,6 +65,11 @@ const Icons = {
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
     </svg>
+  ),
+  back: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+    </svg>
   )
 };
 
@@ -96,10 +101,16 @@ export function AppShell() {
     if (!item.requiresRole) return true;
     return role === item.requiresRole;
   });
+  const canGoBack = typeof window !== 'undefined' && window.history.length > 1;
 
   const handleLogout = async () => {
     await logout.mutateAsync();
     navigate('/login');
+  };
+
+  const handleBack = () => {
+    if (!canGoBack) return;
+    navigate(-1);
   };
 
   // Get active route label for mobile header
@@ -177,8 +188,17 @@ export function AppShell() {
         {/* TopBar - Desktop */}
         <header className="hidden md:flex h-16 bg-white border-b border-slate-200 items-center px-6 sticky top-0 z-40">
           <div className="flex items-center justify-between w-full">
-            <div className="flex-1 max-w-md">
-              <div className="relative">
+            <div className="flex items-center gap-3 flex-1 max-w-md">
+              <button
+                type="button"
+                onClick={handleBack}
+                disabled={!canGoBack}
+                className="p-2 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Go back"
+              >
+                {Icons.back}
+              </button>
+              <div className="relative flex-1">
                 <div className="absolute left-3 top-1/2 -translate-y-1/2">
                   {Icons.search}
                 </div>
@@ -213,6 +233,15 @@ export function AppShell() {
         <header className="md:hidden sticky top-0 z-50 bg-white border-b border-slate-200 px-4 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleBack}
+                disabled={!canGoBack}
+                className="p-1.5 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Go back"
+              >
+                {Icons.back}
+              </button>
               <div className="w-7 h-7 rounded-lg bg-aqua-500 flex items-center justify-center">
                 <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -230,7 +259,7 @@ export function AppShell() {
         </header>
 
         {/* Page Content */}
-        <main className="p-4 md:p-6 pb-20 md:pb-6">
+        <main className="p-4 pb-24 md:p-6 md:pb-6">
           {failedCount > 0 && (
             <div className="mb-4 rounded-xl border border-coral-200 bg-coral-50 p-4">
               <p className="text-sm font-medium text-coral-700">

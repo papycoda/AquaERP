@@ -13,6 +13,7 @@ import {
 import { toApiDate, formatTime } from '../../utils/format';
 import { Button, Card, Modal, Select, Skeleton, Badge } from '../../components/common';
 import type { AttendanceEventType } from '../../types';
+import { getApiError } from '../../api/client';
 
 export function ClockPage() {
   const today = toApiDate(new Date());
@@ -24,19 +25,25 @@ export function ClockPage() {
 
   const assignmentsArray = Array.isArray(assignments) ? assignments : [];
   const lastUsedAssignment = localStorage.getItem('last_used_assignment_id');
-  const defaultAssignment = lastUsedAssignment || assignmentsArray[0]?.id || '';
+  // Only use lastUsedAssignment if it exists in current assignments
+  const validDefaultAssignment = assignmentsArray.find(a => a.id === lastUsedAssignment)?.id || assignmentsArray[0]?.id || '';
 
   const [selectedAssignment, setSelectedAssignment] = useState<string>('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingEventType, setPendingEventType] = useState<AttendanceEventType | null>(null);
   const [gpsData, setGpsData] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [eventError, setEventError] = useState<string>('');
 
   useEffect(() => {
-    if (!selectedAssignment && defaultAssignment) {
-      setSelectedAssignment(defaultAssignment);
+    if (!selectedAssignment && validDefaultAssignment) {
+      setSelectedAssignment(validDefaultAssignment);
     }
-  }, [defaultAssignment, selectedAssignment]);
+    // Clear stale localStorage if the saved assignment is no longer valid
+    if (lastUsedAssignment && !assignmentsArray.find(a => a.id === lastUsedAssignment)) {
+      localStorage.removeItem('last_used_assignment_id');
+    }
+  }, [validDefaultAssignment, selectedAssignment, assignmentsArray, lastUsedAssignment]);
 
   // Update digital clock every second
   useEffect(() => {
@@ -57,6 +64,7 @@ export function ClockPage() {
       return;
     }
 
+    setEventError('');
     setPendingEventType(type);
 
     const location = await captureGps();
@@ -71,16 +79,28 @@ export function ClockPage() {
   const confirmEvent = async () => {
     if (!pendingEventType || !selectedAssignment) return;
 
-    await createEvent.mutateAsync({
-      assignment_id: selectedAssignment,
-      type: pendingEventType,
-      client_ts: new Date().toISOString(),
-      lat: gpsData?.lat,
-      lng: gpsData?.lng,
-      accuracy_m: gpsData?.accuracy,
-      device_id: deviceId,
-      user_agent: navigator.userAgent
-    });
+    // Verify assignment is still valid
+    if (!assignmentsArray.find(a => a.id === selectedAssignment)) {
+      setEventError('Selected assignment is no longer available. Please select a valid assignment.');
+      return;
+    }
+
+    setEventError('');
+    try {
+      await createEvent.mutateAsync({
+        assignment_id: selectedAssignment,
+        type: pendingEventType,
+        client_ts: new Date().toISOString(),
+        lat: gpsData?.lat,
+        lng: gpsData?.lng,
+        accuracy_m: gpsData?.accuracy,
+        device_id: deviceId,
+        user_agent: navigator.userAgent
+      });
+    } catch (error) {
+      setEventError(getApiError(error));
+      return;
+    }
 
     setShowConfirmModal(false);
     setGpsData(null);
@@ -213,6 +233,7 @@ export function ClockPage() {
           setShowConfirmModal(false);
           setGpsData(null);
           setPendingEventType(null);
+          setEventError('');
         }}
         title="Confirm Clock Event"
         footer={
@@ -223,6 +244,7 @@ export function ClockPage() {
                 setShowConfirmModal(false);
                 setGpsData(null);
                 setPendingEventType(null);
+                setEventError('');
               }}
             >
               Cancel
@@ -252,6 +274,11 @@ export function ClockPage() {
               <p className="text-sm text-yellow-700">Proceeding without location will flag this event.</p>
             </div>
           )}
+          {eventError ? (
+            <div className="rounded-lg border border-coral-200 bg-coral-50 p-3 text-sm text-coral-700">
+              {eventError}
+            </div>
+          ) : null}
         </div>
       </Modal>
     </div>
