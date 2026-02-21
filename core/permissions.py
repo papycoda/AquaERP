@@ -135,3 +135,20 @@ class IsOrgAdmin(permissions.BasePermission):
             return False
 
         return employee.role == employee.Role.ADMIN
+
+
+class IsITStaff(permissions.BasePermission):
+    """
+    Permission to check if user is IT staff (is_it_staff=True).
+    Used for user provisioning workflows where IT can create users pending HR approval.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return False
+
+        return getattr(employee, 'is_it_staff', False)

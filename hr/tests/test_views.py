@@ -416,3 +416,63 @@ def test_employee_can_be_set_as_it_staff():
     # Refresh from DB to verify
     profile.refresh_from_db()
     assert profile.is_it_staff is True
+
+
+@pytest.mark.django_db
+def test_is_it_staff_permission_allows_it_user():
+    """Test that IsITStaff permission allows users with is_it_staff=True."""
+    from rest_framework.test import APIRequestFactory
+    from core.permissions import IsITStaff
+
+    factory = APIRequestFactory()
+    request = factory.get('/api/test/')
+
+    # Create IT user
+    org = Org.objects.create(name='Test Org IT Perm')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ITENT')
+    user = User.objects.create_user(
+        email='itperm@example.com',
+        first_name='IT',
+        last_name='Perm',
+        password='testpass123'
+    )
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.EMPLOYEE
+    profile.is_it_staff = True
+    profile.save()
+    request.user = user
+
+    permission = IsITStaff()
+    assert permission.has_permission(request, None) is True
+
+
+@pytest.mark.django_db
+def test_is_it_staff_permission_denies_non_it_user():
+    """Test that IsITStaff permission denies users with is_it_staff=False."""
+    from rest_framework.test import APIRequestFactory
+    from core.permissions import IsITStaff
+
+    factory = APIRequestFactory()
+    request = factory.get('/api/test/')
+
+    # Create HR admin user (not IT)
+    org = Org.objects.create(name='Test Org HR Perm')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='HRENT')
+    user = User.objects.create_user(
+        email='hrperm@example.com',
+        first_name='HR',
+        last_name='Perm',
+        password='testpass123'
+    )
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.ADMIN
+    profile.is_it_staff = False
+    profile.save()
+    request.user = user
+
+    permission = IsITStaff()
+    assert permission.has_permission(request, None) is False
