@@ -202,6 +202,12 @@ class Assignment(AbstractBaseModel):
     end_date = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
+    # Work location tracking
+    work_area = models.CharField(max_length=255, null=True, blank=True)
+    check_in_lat = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    check_in_lng = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    check_in_time = models.DateTimeField(null=True, blank=True)
+
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.project.name}"
 

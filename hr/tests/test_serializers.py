@@ -402,3 +402,101 @@ class HREndAssignmentSerializerTests(TestCase):
         data = {'reason': long_reason}
         serializer = HREndAssignmentSerializer(data=data)
         self.assertFalse(serializer.is_valid())
+
+
+class AssignmentGPSFieldsTests(TestCase):
+    """Tests for Assignment GPS tracking fields."""
+
+    def setUp(self):
+        """Set up test data."""
+        self.org = Org.objects.create(name="Test Org GPS")
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name="Entity",
+            code="GPS"
+        )
+        self.client = Client.objects.create(org=self.org, name="Test Client")
+        self.project = Project.objects.create(org=self.org, client=self.client, name="Test Project")
+
+        user = User.objects.create_user(
+            email='gpstest@example.com',
+            first_name='GPS',
+            last_name='Test',
+        )
+        self.employee = EmployeeProfile.objects.get(user=user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.save()
+
+    def test_assignment_has_location_fields(self):
+        """Test that Assignment supports work_area and GPS tracking fields."""
+        from datetime import date
+
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            work_area='Building 3, Room 205',
+            check_in_lat=40.7128,
+            check_in_lng=-74.0060,
+            start_date=date(2026, 3, 1),
+            end_date=date(2026, 12, 31),
+            is_active=True
+        )
+
+        assert assignment.work_area == 'Building 3, Room 205'
+        assert float(assignment.check_in_lat) == 40.7128
+        assert float(assignment.check_in_lng) == -74.0060
+        assert assignment.check_in_time is None
+
+    def test_assignment_serializer_includes_gps_fields(self):
+        """Test HRAssignmentSerializer includes GPS fields."""
+        from datetime import date
+
+        assignment = Assignment.objects.create(
+            org=self.org,
+            employee=self.employee,
+            legal_entity=self.legal_entity,
+            client=self.client,
+            project=self.project,
+            work_area='Building 3, Room 205',
+            check_in_lat=40.7128,
+            check_in_lng=-74.0060,
+            start_date=date(2026, 3, 1),
+            end_date=date(2026, 12, 31),
+            is_active=True
+        )
+
+        serializer = HRAssignmentSerializer(assignment)
+        data = serializer.data
+
+        assert 'work_area' in data
+        assert data['work_area'] == 'Building 3, Room 205'
+        assert 'check_in_lat' in data
+        assert 'check_in_lng' in data
+        assert 'check_in_time' in data
+
+    def test_assignment_create_serializer_includes_work_area(self):
+        """Test HRAssignmentCreateSerializer includes work_area field."""
+        from datetime import date
+
+        data = {
+            'employee': self.employee.id,
+            'legal_entity': self.legal_entity.id,
+            'client': self.client.id,
+            'project': self.project.id,
+            'work_area': 'Building 3, Room 205',
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': date(2026, 3, 1),
+            'end_date': date(2026, 12, 31),
+            'is_active': True
+        }
+
+        serializer = HRAssignmentCreateSerializer(data=data)
+        self.assertTrue(serializer.is_valid())
+
+        assignment = serializer.save(org=self.org)
+        assert assignment.work_area == 'Building 3, Room 205'

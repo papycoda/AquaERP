@@ -187,7 +187,8 @@ class HRAssignmentSerializer(AssignmentSerializer):
 
     class Meta(AssignmentSerializer.Meta):
         fields = AssignmentSerializer.Meta.fields + [
-            'employee_email', 'legal_entity_name', 'duration_days', 'status'
+            'employee_email', 'legal_entity_name', 'duration_days', 'status',
+            'work_area', 'check_in_lat', 'check_in_lng', 'check_in_time'
         ]
 
     def get_duration_days(self, obj):
@@ -228,7 +229,8 @@ class HRAssignmentCreateSerializer(serializers.ModelSerializer):
         model = Assignment
         fields = [
             'employee', 'legal_entity', 'client', 'project', 'site',
-            'policy', 'start_date', 'end_date', 'is_active'
+            'policy', 'start_date', 'end_date', 'is_active',
+            'work_area'  # Add work_area for bulk creation
         ]
 
     def validate(self, attrs):
