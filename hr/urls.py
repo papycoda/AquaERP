@@ -25,4 +25,6 @@ urlpatterns = [
     path('assignments/', views.HRAssignmentListView.as_view(), name='hr_assignments_list'),
     path('assignments/<uuid:id>/', views.HRAssignmentDetailView.as_view(), name='hr_assignment_detail'),
     path('assignments/<uuid:id>/end/', views.HREndAssignmentView.as_view(), name='hr_assignment_end'),
+    # Bulk Assignment Management
+    path('assignments/bulk/', views.HRAssignmentBulkCreateView.as_view(), name='hr_assignment_bulk_create'),
 ]

@@ -476,3 +476,71 @@ def test_is_it_staff_permission_denies_non_it_user():
 
     permission = IsITStaff()
     assert permission.has_permission(request, None) is False
+
+
+@pytest.mark.django_db
+def test_bulk_create_assignments_as_admin():
+    """Test that HR admin can bulk create assignments."""
+    client = APIClient()
+
+    # Setup
+    org = Org.objects.create(name='Test Org Bulk')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTBULK')
+    client_obj = Client.objects.create(org=org, name='Test Client')
+    project = Project.objects.create(org=org, client=client_obj, name='Test Project')
+
+    # Create admin user
+    admin_user = User.objects.create_user(
+        email='adminbulk@test.com',
+        first_name='Admin',
+        last_name='Bulk',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin_user)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = legal_entity
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.save()
+
+    # Create employees
+    employees = []
+    for i in range(3):
+        user = User.objects.create_user(
+            email=f'empbulk{i}@test.com',
+            first_name=f'Emp{i}',
+            last_name='User',
+            password='emp123'
+        )
+        profile = EmployeeProfile.objects.get(user=user)
+        profile.org = org
+        profile.primary_legal_entity = legal_entity
+        profile.role = EmployeeProfile.Role.EMPLOYEE
+        profile.save()
+        employees.append(profile)
+
+    client.force_authenticate(user=admin_user)
+
+    # Make request
+    response = client.post(
+        '/api/hr/assignments/bulk/',
+        {
+            'employee_ids': [str(e.id) for e in employees],
+            'client_id': str(client_obj.id),
+            'project_id': str(project.id),
+            'work_area': 'Building 3',
+            'start_date': '2025-03-01',
+            'end_date': '2025-12-31',
+            'policy': 'STRICT_SITE'
+        },
+        format='json'
+    )
+
+    assert response.status_code == 201
+    assert 'created' in response.data
+    assert len(response.data['created']) == 3
+
+    # Verify assignments were created
+    assert Assignment.objects.filter(
+        employee_id__in=[e.id for e in employees],
+        project=project
+    ).count() == 3

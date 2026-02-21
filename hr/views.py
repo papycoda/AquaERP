@@ -24,6 +24,8 @@ from .serializers import (
     HRAssignmentCreateSerializer,
     HRAssignmentUpdateSerializer,
     HREndAssignmentSerializer,
+    HRAssignmentBulkCreateSerializer,
+    HRAssignmentBulkResponseSerializer,
 )
 
 
@@ -570,3 +572,93 @@ class HREndAssignmentView(generics.GenericAPIView):
         # Return updated assignment
         response_serializer = HRAssignmentSerializer(assignment)
         return Response(response_serializer.data)
+
+
+class HRAssignmentBulkCreateView(generics.GenericAPIView):
+    """
+    Bulk create assignments for multiple employees (HR Admin only).
+    Creates the same assignment for multiple employees in a single transaction.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HRAssignmentBulkCreateSerializer
+
+    @extend_schema(
+        summary='Bulk create assignments',
+        description='Create the same assignment for multiple employees (HR Admin only)',
+        responses={201: HRAssignmentBulkResponseSerializer}
+    )
+    def post(self, request, *args, **kwargs):
+        """Bulk create assignments with transaction support."""
+        from django.db import transaction
+        from core.models import Client, Project, ClientSite
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+        org = request.user.employee_profile.org
+
+        # Validate client and project exist
+        try:
+            client = Client.objects.get(id=data['client_id'], org=org)
+        except Client.DoesNotExist:
+            return Response(
+                {'error': 'Client not found'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            project = Project.objects.get(id=data['project_id'], org=org, client=client)
+        except Project.DoesNotExist:
+            return Response(
+                {'error': 'Project not found or does not belong to the specified client'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Validate site if provided
+        site = None
+        if data.get('site_id'):
+            try:
+                site = ClientSite.objects.get(id=data['site_id'], org=org, client=client)
+            except ClientSite.DoesNotExist:
+                return Response(
+                    {'error': 'Site not found or does not belong to the specified client'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        employee_ids = data['employee_ids']
+        created_ids = []
+
+        try:
+            with transaction.atomic():
+                for employee_id in employee_ids:
+                    assignment = Assignment.objects.create(
+                        org=org,
+                        employee_id=employee_id,
+                        legal_entity_id=request.user.employee_profile.primary_legal_entity_id,
+                        client=client,
+                        project=project,
+                        site=site,
+                        work_area=data.get('work_area'),
+                        start_date=data.get('start_date'),
+                        end_date=data.get('end_date'),
+                        policy=data.get('policy', Assignment.Policy.CAPTURE_ONLY),
+                        is_active=True
+                    )
+                    created_ids.append(assignment.id)
+
+        except Exception as e:
+            return Response(
+                {'error': f'Failed to create assignments: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        # Return created assignment IDs
+        response_serializer = HRAssignmentBulkResponseSerializer({
+            'created': created_ids,
+            'failed': []
+        })
+        return Response(
+            response_serializer.data,
+            status=status.HTTP_201_CREATED
+        )

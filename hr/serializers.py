@@ -337,3 +337,67 @@ class HREndAssignmentSerializer(serializers.Serializer):
     """Simple serializer for ending an assignment."""
     end_date = serializers.DateField(required=False, allow_null=True)
     reason = serializers.CharField(required=False, max_length=500, allow_blank=True)
+
+
+class HRAssignmentBulkCreateSerializer(serializers.Serializer):
+    """Serializer for bulk creating assignments."""
+    employee_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=50,
+        help_text="List of employee IDs to assign"
+    )
+    client_id = serializers.UUIDField(help_text="Client ID for the assignment")
+    project_id = serializers.UUIDField(help_text="Project ID for the assignment")
+    site_id = serializers.UUIDField(required=False, allow_null=True, help_text="Optional site ID")
+    work_area = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=255)
+    start_date = serializers.DateField(required=False, allow_null=True)
+    end_date = serializers.DateField(required=False, allow_null=True)
+    policy = serializers.ChoiceField(
+        choices=Assignment.Policy.choices,
+        default=Assignment.Policy.CAPTURE_ONLY
+    )
+
+    def validate_employee_ids(self, value):
+        """Validate that all employee IDs exist and belong to the org."""
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError("Request context not available")
+
+        org = request.user.employee_profile.org
+        existing_ids = set(
+            EmployeeProfile.objects.filter(
+                id__in=value,
+                org=org
+            ).values_list('id', flat=True)
+        )
+
+        invalid_ids = set(value) - existing_ids
+        if invalid_ids:
+            raise serializers.ValidationError(
+                f"Invalid employee IDs: {[str(i) for i in invalid_ids]}"
+            )
+
+        return value
+
+    def validate(self, attrs):
+        """Validate end_date >= start_date."""
+        start_date = attrs.get('start_date')
+        end_date = attrs.get('end_date')
+
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError({
+                'end_date': 'End date cannot be before start date.'
+            })
+
+        return attrs
+
+
+class HRAssignmentBulkResponseSerializer(serializers.Serializer):
+    """Serializer for bulk assignment creation response."""
+    created = serializers.ListField(child=serializers.UUIDField())
+    failed = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True
+    )
