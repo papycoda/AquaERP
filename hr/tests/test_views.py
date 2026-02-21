@@ -1,4 +1,5 @@
 """Tests for hr views."""
+import pytest
 from django.test import TestCase
 from datetime import date, timedelta
 from rest_framework.test import APIClient
@@ -360,3 +361,58 @@ class HRAssignmentViewTests(TestCase):
 
         response = self.api_client.post(f'/api/hr/assignments/{assignment.id}/end/', {})
         self.assertEqual(response.status_code, 403)
+
+
+@pytest.mark.django_db
+def test_employee_has_is_it_staff_field():
+    """Test that EmployeeProfile has is_it_staff field with default False."""
+    from core.models import EmployeeProfile, User, Org, LegalEntity
+
+    # Create test data with unique names
+    org = Org.objects.create(name='Test Org IT Staff')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTIT')
+
+    user = User.objects.create_user(
+        email='itteststaff@example.com',
+        first_name='ITTest',
+        last_name='User',
+        password='testpass123'
+    )
+
+    # EmployeeProfile is auto-created by signal, get it instead of creating
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.EMPLOYEE
+    profile.save()
+
+    assert hasattr(profile, 'is_it_staff')
+    assert profile.is_it_staff is False  # Default value
+
+
+@pytest.mark.django_db
+def test_employee_can_be_set_as_it_staff():
+    """Test that an employee can be marked as IT staff."""
+    from core.models import EmployeeProfile, User, Org, LegalEntity
+
+    org = Org.objects.create(name='Test Org IT Staff 2')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTIT2')
+
+    user = User.objects.create_user(
+        email='itstaffuser@example.com',
+        first_name='ITStaff',
+        last_name='User',
+        password='testpass123'
+    )
+
+    # EmployeeProfile is auto-created by signal, get it instead of creating
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.EMPLOYEE
+    profile.is_it_staff = True
+    profile.save()
+
+    # Refresh from DB to verify
+    profile.refresh_from_db()
+    assert profile.is_it_staff is True

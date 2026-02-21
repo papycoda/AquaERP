@@ -123,6 +123,7 @@ class EmployeeProfile(AbstractBaseModel):
         related_name='direct_reports'
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYEE)
+    is_it_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
