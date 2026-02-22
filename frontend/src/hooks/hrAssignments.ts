@@ -6,17 +6,13 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import api from '../api/client';
+import { opsApi } from '../api/ops';
+import { queryKeys } from '../api/query-keys';
 import type {
-  Assignment,
   AssignmentCreateInput,
   AssignmentUpdateInput,
-  AssignmentEndInput,
-  PaginatedResponse
+  AssignmentEndInput
 } from '../types';
-
-// Base path for HR assignment endpoints
-const BASE_PATH = '/hr/work/assignments';
 
 /**
  * Assignment Filters Interface
@@ -32,20 +28,6 @@ export interface AssignmentFilters {
 }
 
 /**
- * Build query string from filters object
- */
-function buildQueryString(params: AssignmentFilters): string {
-  const searchParams = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== '') {
-      searchParams.set(key, String(value));
-    }
-  });
-  const query = searchParams.toString();
-  return query ? `?${query}` : '';
-}
-
-/**
  * Query hook for listing assignments with optional filters
  *
  * @param filters - Optional filters for employee_id, client_id, project_id, is_active, search
@@ -56,13 +38,11 @@ function buildQueryString(params: AssignmentFilters): string {
  * const { data, isLoading } = useHrAssignments({ employee_id: 'abc-123' });
  */
 export function useHrAssignments(filters?: AssignmentFilters) {
-  const queryString = filters ? buildQueryString(filters) : '';
-
   return useQuery({
-    queryKey: ['hr', 'assignments', filters ?? 'all'],
+    queryKey: queryKeys.hrAssignments(filters),
     queryFn: async () => {
-      const response = await api.get<PaginatedResponse<Assignment>>(`${BASE_PATH}/${queryString}`);
-      return response.data;
+      const result = await opsApi.hr.listAssignments(filters);
+      return result.available ? result.data : { count: 0, next: null, previous: null, results: [] };
     },
     staleTime: 2 * 60 * 1000 // 2 minutes
   });
@@ -75,20 +55,18 @@ export function useHrAssignments(filters?: AssignmentFilters) {
  *
  * @example
  * const createMutation = useHrCreateAssignment();
- * createMutation.mutate({ legal_entity: '1', client: '2', project: '3', policy: 'STRICT_SITE' });
+ * createMutation.mutate({ employee: 'emp-id', legal_entity: '1', client: '2', project: '3', policy: 'STRICT_SITE' });
  */
 export function useHrCreateAssignment() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (data: AssignmentCreateInput) => {
-      const response = await api.post<Assignment>(BASE_PATH, data);
-      return response.data;
+      const result = await opsApi.hr.createAssignment(data);
+      return result.data;
     },
     onSuccess: () => {
-      // Invalidate all assignment queries
-      queryClient.invalidateQueries({ queryKey: ['hr', 'assignments'] });
-      // Also invalidate the active assignments query
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrAssignments() });
       queryClient.invalidateQueries({ queryKey: ['assignments', 'active'] });
     }
   });
@@ -109,12 +87,11 @@ export function useHrUpdateAssignment() {
 
   return useMutation({
     mutationFn: async ({ id, ...data }: AssignmentUpdateInput & { id: string }) => {
-      const response = await api.patch<Assignment>(`${BASE_PATH}/${id}/`, data);
-      return response.data;
+      const result = await opsApi.hr.updateAssignment(id, data);
+      return result.data;
     },
     onSuccess: () => {
-      // Invalidate all assignment queries
-      queryClient.invalidateQueries({ queryKey: ['hr', 'assignments'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrAssignments() });
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
     }
   });
@@ -135,16 +112,11 @@ export function useHrEndAssignment() {
 
   return useMutation({
     mutationFn: async ({ id, end_date, reason }: AssignmentEndInput) => {
-      const payload: { end_date?: string; reason?: string } = {};
-      if (end_date !== undefined) payload.end_date = end_date;
-      if (reason !== undefined) payload.reason = reason;
-
-      const response = await api.post<Assignment>(`${BASE_PATH}/${id}/end/`, payload);
-      return response.data;
+      const result = await opsApi.hr.endAssignment(id, end_date, reason);
+      return result.data;
     },
     onSuccess: () => {
-      // Invalidate all assignment queries
-      queryClient.invalidateQueries({ queryKey: ['hr', 'assignments'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrAssignments() });
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
     }
   });
@@ -164,13 +136,46 @@ export function useHrDeleteAssignment() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const response = await api.delete<{ ok?: boolean }>(`${BASE_PATH}/${id}/`);
-      return response.data;
+      const result = await opsApi.hr.deleteAssignment(id);
+      return result.data;
     },
     onSuccess: () => {
-      // Invalidate all assignment queries
-      queryClient.invalidateQueries({ queryKey: ['hr', 'assignments'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrAssignments() });
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
+    }
+  });
+}
+
+/**
+ * Mutation hook for bulk creating assignments for multiple employees
+ *
+ * Takes employee_ids, client_id, project_id and optional assignment details.
+ * Invalidates queries on success for fresh data.
+ *
+ * @example
+ * const bulkMutation = useHrBulkCreateAssignments();
+ * bulkMutation.mutate({ employee_ids: ['id1', 'id2'], client_id: 'abc', project_id: 'xyz' });
+ */
+export function useHrBulkCreateAssignments() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (data: {
+      employee_ids: string[];
+      client_id: string;
+      project_id: string;
+      site_id?: string;
+      work_area?: string;
+      start_date?: string;
+      end_date?: string;
+      policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+    }) => {
+      const result = await opsApi.hr.createBulkAssignments(data);
+      return result.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrAssignments() });
+      queryClient.invalidateQueries({ queryKey: ['assignments', 'active'] });
     }
   });
 }

@@ -100,3 +100,11 @@ export function isManager(): boolean {
 export function isAdmin(): boolean {
   return getUserRole() === 'ADMIN';
 }
+
+/**
+ * Check if user has manager or admin role
+ */
+export function isManagerOrAdmin(): boolean {
+  const role = getUserRole();
+  return role === 'MANAGER' || role === 'ADMIN';
+}

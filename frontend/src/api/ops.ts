@@ -41,8 +41,60 @@ type PaginatedResponse<T> = {
   results: T[];
 };
 
+type WeeklyFlightApiItem = {
+  id?: string;
+  week_start: string;
+  employee?: string;
+  employee_id?: string;
+  employee_name?: string;
+  destination: string;
+  cost: number | string;
+  created_at?: string;
+  updated_at?: string;
+};
+
 function unwrapList<T>(payload: T[] | PaginatedResponse<T>): T[] {
   return Array.isArray(payload) ? payload : payload.results;
+}
+
+function normalizeWeeklyFlight(item: WeeklyFlightApiItem): WeeklyFlight {
+  return {
+    id: item.id,
+    week_start: item.week_start,
+    employee_id: item.employee_id ?? item.employee ?? '',
+    employee_name: item.employee_name ?? '',
+    destination: item.destination,
+    cost: typeof item.cost === 'number' ? item.cost : Number(item.cost || 0)
+  };
+}
+
+function normalizeWeeklyFlightsPayload(
+  payload:
+    | WeeklyFlightApiItem[]
+    | PaginatedResponse<WeeklyFlightApiItem>
+    | { week_start?: string; flights?: WeeklyFlightApiItem[] },
+  fallbackWeekStart: string
+): { week_start: string; flights: WeeklyFlight[] } {
+  if (Array.isArray(payload)) {
+    return {
+      week_start: payload[0]?.week_start || fallbackWeekStart,
+      flights: payload.map(normalizeWeeklyFlight)
+    };
+  }
+
+  if ('results' in payload && Array.isArray(payload.results)) {
+    return {
+      week_start: payload.results[0]?.week_start || fallbackWeekStart,
+      flights: payload.results.map(normalizeWeeklyFlight)
+    };
+  }
+
+  const responseRecord = payload as { week_start?: string; flights?: WeeklyFlightApiItem[] };
+  const flights = Array.isArray(responseRecord.flights) ? responseRecord.flights : [];
+  return {
+    week_start: responseRecord.week_start || fallbackWeekStart,
+    flights: flights.map(normalizeWeeklyFlight)
+  };
 }
 
 export function isEndpointNotAvailable(error: unknown): boolean {
@@ -477,17 +529,28 @@ export const opsApi = {
     flights: {
       getForWeek: async (weekStart: string) =>
         fetchIfAvailable(() =>
-          api.get<{ week_start: string; flights: WeeklyFlight[] }>(
+          api.get<
+            | WeeklyFlightApiItem[]
+            | PaginatedResponse<WeeklyFlightApiItem>
+            | { week_start?: string; flights?: WeeklyFlightApiItem[] }
+          >(
             `/hr/flights/?week_start=${encodeURIComponent(weekStart)}`
-          ).then((r) => r.data)
+          ).then((r) => normalizeWeeklyFlightsPayload(r.data, weekStart))
         ),
 
       saveForWeek: async (weekStart: string, flights: Omit<WeeklyFlight, 'id'>[]) =>
         fetchIfAvailable(() =>
-          api.post<{ week_start: string; flights: WeeklyFlight[] }>(
+          api.post<{ week_start?: string; flights?: WeeklyFlightApiItem[] }>(
             '/hr/flights/bulk/',
-            { week_start: weekStart, flights }
-          ).then((r) => r.data)
+            {
+              week_start: weekStart,
+              flights: flights.map((flight) => ({
+                employee: flight.employee_id,
+                destination: flight.destination,
+                cost: flight.cost
+              }))
+            }
+          ).then((r) => normalizeWeeklyFlightsPayload(r.data, weekStart))
         ),
 
       delete: async (flightId: string) =>

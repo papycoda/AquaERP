@@ -11,11 +11,11 @@
  * - Flight bookings (editable)
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Card, Button, Skeleton } from '../../components/common';
 import { FlightsCard } from '../../components/hr';
-import { useHrPeople, useHrLeaveRequests } from '../../hooks';
+import { useHrPeople, useHrLeaveRequests, useWeeklyFlights } from '../../hooks';
 import { getWeekFromParam, getWeekParam, toApiDate, formatDate } from '../../utils/format';
 import { useToast } from '../../components/common/Toast';
 
@@ -23,18 +23,35 @@ export function HRWeeklyReportPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const [isGenerateOpen, setIsGenerateOpen] = useState(false);
+  const generateMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Get week from URL param or default to current week
   const weekParam = searchParams.get('week');
   const { start: weekStart, end: weekEnd } = getWeekFromParam(weekParam);
   const weekStartStr = toApiDate(weekStart);
+  const ngnFormatter = new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 2
+  });
 
   // Fetch data
   const people = useHrPeople();
   const leaveRequests = useHrLeaveRequests();
+  const weeklyFlights = useWeeklyFlights(weekStartStr);
 
   // Loading state
-  const isLoading = people.isLoading || leaveRequests.isLoading;
+  const isLoading = people.isLoading || leaveRequests.isLoading || weeklyFlights.isLoading;
+
+  const flights =
+    weeklyFlights.data?.available &&
+    weeklyFlights.data.data &&
+    Array.isArray(weeklyFlights.data.data.flights)
+      ? weeklyFlights.data.data.flights
+      : [];
+  const flightsAvailable = weeklyFlights.data?.available !== false;
+  const flightsTotalCost = flights.reduce((sum, flight) => sum + Number(flight.cost || 0), 0);
 
   // Computed data
   const reportData = useMemo(() => {
@@ -123,11 +140,24 @@ export function HRWeeklyReportPage() {
 
   // Export functions
   const handlePrint = () => {
+    setIsGenerateOpen(false);
     window.print();
   };
 
   const handleCopyToClipboard = () => {
     if (!reportData) return;
+    setIsGenerateOpen(false);
+    const flightsSection = flightsAvailable
+      ? `## Flights
+- Total Bookings: ${flights.length}
+- Total Cost: ${ngnFormatter.format(flightsTotalCost)}
+${flights.length > 0
+    ? flights
+      .map((f) => `- ${f.employee_name || f.employee_id}: ${f.destination} (${ngnFormatter.format(Number(f.cost || 0))})`)
+      .join('\n')
+    : '- No flights booked this week.'}`
+      : `## Flights
+- Endpoint unavailable`;
 
     const text = `# Weekly HR Report - ${formatDate(weekStart)} - ${formatDate(weekEnd)}
 
@@ -153,6 +183,8 @@ ${reportData.newHires.map(h => `- ${h.user?.full_name || h.id} - Started ${forma
 
 ## Exits
 ${reportData.exits.map(e => `- ${e.user?.full_name || e.id} - ${e.exit_reason || 'N/A'} - Property Retrieved: ${e.property_retrieved ? 'Yes' : 'No'}`).join('\n')}
+
+${flightsSection}
 `;
 
     navigator.clipboard.writeText(text).then(() => {
@@ -164,16 +196,44 @@ ${reportData.exits.map(e => `- ${e.user?.full_name || e.id} - ${e.exit_reason ||
 
   const handleEmail = () => {
     if (!reportData) return;
+    setIsGenerateOpen(false);
+    const flightsSummary = flightsAvailable
+      ? `Flights Bookings: ${flights.length}
+Flights Total Cost: ${ngnFormatter.format(flightsTotalCost)}`
+      : 'Flights: endpoint unavailable';
 
     const subject = encodeURIComponent(`Weekly HR Report - ${formatDate(weekStart)} - ${formatDate(weekEnd)}`);
     const body = encodeURIComponent(`Please find attached the weekly HR report for ${formatDate(weekStart)} - ${formatDate(weekEnd)}.
 
 Headcount: ${reportData.headcount}
 New Hires: ${reportData.newHires.length}
-Exits: ${reportData.exits.length}`);
+Exits: ${reportData.exits.length}
+${flightsSummary}`);
 
     window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
   };
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!generateMenuRef.current) return;
+      if (!generateMenuRef.current.contains(event.target as Node)) {
+        setIsGenerateOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsGenerateOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, []);
 
   if (isLoading) {
     return (
@@ -205,22 +265,42 @@ Exits: ${reportData.exits.length}`);
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={goToPrevWeek}>←</Button>
+          <Button variant="ghost" size="sm" onClick={goToPrevWeek}>{'<'}</Button>
           <Button variant="ghost" size="sm" onClick={goToThisWeek}>This Week</Button>
-          <Button variant="ghost" size="sm" onClick={goToNextWeek}>→</Button>
-          <div className="ml-4 relative">
-            <Button size="sm">Generate ▼</Button>
-            <div className="absolute right-0 mt-1 w-48 bg-white border rounded-lg shadow-lg py-1 z-10">
-              <button onClick={handlePrint} className="block w-full text-left px-4 py-2 hover:bg-gray-50">
-                Print / Save as PDF
-              </button>
-              <button onClick={handleEmail} className="block w-full text-left px-4 py-2 hover:bg-gray-50">
-                Open in Email Client
-              </button>
-              <button onClick={handleCopyToClipboard} className="block w-full text-left px-4 py-2 hover:bg-gray-50">
-                Copy to Clipboard
-              </button>
-            </div>
+          <Button variant="ghost" size="sm" onClick={goToNextWeek}>{'>'}</Button>
+          <div className="relative ml-4" ref={generateMenuRef}>
+            <Button size="sm" onClick={() => setIsGenerateOpen((prev) => !prev)}>
+              <span className="inline-flex items-center gap-1">
+                <span>Generate</span>
+                <svg
+                  className={`h-4 w-4 transition-transform ${isGenerateOpen ? 'rotate-180' : ''}`}
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M5 7.5L10 12.5L15 7.5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </Button>
+            {isGenerateOpen ? (
+              <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border bg-white py-1 shadow-lg">
+                <button onClick={handlePrint} className="block w-full px-4 py-2 text-left hover:bg-gray-50">
+                  Print / Save as PDF
+                </button>
+                <button onClick={handleEmail} className="block w-full px-4 py-2 text-left hover:bg-gray-50">
+                  Open in Email Client
+                </button>
+                <button onClick={handleCopyToClipboard} className="block w-full px-4 py-2 text-left hover:bg-gray-50">
+                  Copy to Clipboard
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -246,6 +326,43 @@ Exits: ${reportData.exits.length}`);
 
       {/* Flights Card */}
       <FlightsCard weekStart={weekStartStr} employees={reportData.employees} />
+
+      {/* Flights Report Summary */}
+      <Card
+        title={`Flights This Week (${flights.length})`}
+        subtitle={
+          flightsAvailable
+            ? `Total Cost: ${ngnFormatter.format(flightsTotalCost)}`
+            : 'Flights endpoint unavailable'
+        }
+      >
+        {flightsAvailable ? (
+          flights.length > 0 ? (
+            <div className="space-y-2">
+              {flights.map((flight) => (
+                <div
+                  key={flight.id || `${flight.employee_id}-${flight.destination}`}
+                  className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2"
+                >
+                  <div>
+                    <p className="font-medium text-gray-900">
+                      {flight.employee_name || flight.employee_id}
+                    </p>
+                    <p className="text-sm text-gray-500">{flight.destination}</p>
+                  </div>
+                  <p className="font-semibold text-gray-900">
+                    {ngnFormatter.format(Number(flight.cost || 0))}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">No flights booked for this week.</p>
+          )
+        ) : (
+          <p className="text-sm text-gray-500">Flights endpoint is unavailable.</p>
+        )}
+      </Card>
 
       {/* Birthdays */}
       {reportData.upcomingBirthdays.length > 0 && (
@@ -306,3 +423,4 @@ Exits: ${reportData.exits.length}`);
     </div>
   );
 }
+

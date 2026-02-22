@@ -5,19 +5,11 @@
 import type { ExceptionCode } from '../types';
 
 export const EXCEPTION_CODE_LABELS: Record<ExceptionCode, string> = {
-  GPS_MISSING: 'GPS Missing',
-  GPS_POOR_ACCURACY: 'Poor GPS Accuracy',
-  DEVICE_CHANGED: 'Device Changed',
-  OVERLAPPING_SESSION: 'Overlapping Session',
-  OUTSIDE_GEOFENCE: 'Outside Geofence',
+  GPS_ISSUE: 'GPS Issue',
+  SUSPICIOUS_ACTIVITY: 'Suspicious Activity',
+  SESSION_ERROR: 'Session Error',
+  GEOFENCE_VIOLATION: 'Geofence Violation',
   MISSING_CLOCK_OUT: 'Missing Clock Out',
-  WORKLOG_GT_ATTENDANCE: 'Worklog Exceeds Attendance',
-  OUT_WITHOUT_IN: 'Clock Out Without In',
-  BREAK_END_WITHOUT_START: 'Break End Without Start',
-  BREAK_OVERLAP: 'Break Overlap',
-  BURST_EVENTS: 'Burst Events',
-  OFFLINE_CLOCK: 'Offline Clock Event',
-  OFFLINE_SYNC_BURST: 'Offline Sync Burst'
 };
 
 export function getExceptionCodeLabel(code: ExceptionCode): string {

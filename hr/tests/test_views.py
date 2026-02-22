@@ -588,6 +588,48 @@ def test_hr_creates_active_user():
 
 
 @pytest.mark.django_db
+def test_hr_creates_user_with_birth_date():
+    """Test that birth_date is saved during provisioning create."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org HR DOB')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTDOB')
+
+    # Create HR admin
+    admin = User.objects.create_user(
+        email='hrdob@test.com',
+        first_name='HR',
+        last_name='Admin',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = legal_entity
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.is_it_staff = False
+    admin_profile.save()
+
+    client.force_authenticate(user=admin)
+
+    response = client.post(
+        '/api/hr/provisioning/create/',
+        {
+            'email': 'newdob@test.com',
+            'first_name': 'New',
+            'last_name': 'Dob',
+            'birth_date': '1992-06-15',
+            'legal_entity_id': str(legal_entity.id),
+            'role': 'EMPLOYEE'
+        },
+        format='json'
+    )
+
+    assert response.status_code == 201
+    created_user = User.objects.get(email='newdob@test.com')
+    assert created_user.birth_date.isoformat() == '1992-06-15'
+
+
+@pytest.mark.django_db
 def test_it_creates_pending_user():
     """Test that IT user creation results in PENDING_HR status."""
     client = APIClient()

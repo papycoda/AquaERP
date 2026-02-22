@@ -2,9 +2,10 @@
  * FlightsCard - Inline editable table for weekly flight bookings
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Card, Input, Select } from '../common';
 import { useWeeklyFlights, useSaveWeeklyFlights, useDeleteFlight } from '../../hooks';
+import { getApiError } from '../../api/client';
 import { useToast } from '../common/Toast';
 import type { WeeklyFlight } from '../../types';
 
@@ -13,18 +14,46 @@ interface FlightsCardProps {
   employees: Array<{ id: string; full_name?: string }>;
 }
 
+function extractFlights(payload: unknown): WeeklyFlight[] {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload as WeeklyFlight[];
+
+  if (typeof payload === 'object') {
+    const record = payload as {
+      flights?: unknown;
+      results?: unknown;
+    };
+
+    if (Array.isArray(record.flights)) {
+      return record.flights as WeeklyFlight[];
+    }
+
+    if (Array.isArray(record.results)) {
+      return record.results as WeeklyFlight[];
+    }
+  }
+
+  return [];
+}
+
 export function FlightsCard({ weekStart, employees }: FlightsCardProps) {
   const toast = useToast();
   const { data, isLoading } = useWeeklyFlights(weekStart);
   const saveFlights = useSaveWeeklyFlights();
   const deleteFlight = useDeleteFlight();
 
-  const flights = data?.available ? data.data.flights : [];
+  const flights = data?.available ? extractFlights(data.data) : [];
 
   const [rows, setRows] = useState<Array<WeeklyFlight>>(
     flights.length > 0 ? flights : [emptyFlight()]
   );
   const [hasUnsaved, setHasUnsaved] = useState(false);
+
+  useEffect(() => {
+    if (hasUnsaved) return;
+    const nextFlights = data?.available ? extractFlights(data.data) : [];
+    setRows(nextFlights.length > 0 ? nextFlights : [emptyFlight()]);
+  }, [data, hasUnsaved, weekStart]);
 
   function emptyFlight(): WeeklyFlight {
     return {
@@ -79,15 +108,16 @@ export function FlightsCard({ weekStart, employees }: FlightsCardProps) {
       {
         onSuccess: (result) => {
           if (result.available) {
-            setRows(result.data.flights.length > 0 ? result.data.flights : [emptyFlight()]);
+            const savedFlights = extractFlights(result.data);
+            setRows(savedFlights.length > 0 ? savedFlights : [emptyFlight()]);
             setHasUnsaved(false);
             toast.success('Flight bookings saved');
           } else {
             toast.error('Flight bookings endpoint not available');
           }
         },
-        onError: () => {
-          toast.error('Failed to save flights');
+        onError: (error) => {
+          toast.error(getApiError(error));
         }
       }
     );

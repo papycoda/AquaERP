@@ -92,14 +92,10 @@ export function TimesheetPage() {
         ) : null}
       </Card>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <p className="text-sm text-gray-500">Total Attendance</p>
           <p className="text-2xl font-bold text-gray-900">{formatMinutes(timesheet.total_attendance_minutes)}</p>
-        </Card>
-        <Card>
-          <p className="text-sm text-gray-500">Total Worklog</p>
-          <p className="text-2xl font-bold text-gray-900">{formatMinutes(timesheet.total_worklog_minutes)}</p>
         </Card>
         <Card>
           <p className="text-sm text-gray-500">Expected Hours</p>
@@ -126,15 +122,14 @@ export function TimesheetPage() {
         <ul className="space-y-1 text-sm text-gray-600">
           {status === 'DRAFT' ? (
             <>
-              <li>- Add work log entries via the Work Log page</li>
-              <li>- Ensure worklog minutes match attendance minutes</li>
+              <li>- Confirm your attendance events for each day</li>
               <li>- Submit when ready for manager review</li>
             </>
           ) : null}
           {status === 'REJECTED' ? (
             <>
               <li>- Your timesheet was rejected. Review the reason above.</li>
-              <li>- Update your work log entries as needed</li>
+              <li>- Correct missing or inaccurate attendance events</li>
               <li>- Resubmit when corrections are complete</li>
             </>
           ) : null}

@@ -242,7 +242,7 @@ export function HRHolidaysPage() {
             onChange={(e) => setYear(e.target.value)}
           />
           <Select
-            label="Legal Entity"
+            label="Company"
             value={legalEntityFilter}
             onChange={(e) => setLegalEntityFilter(e.target.value)}
             options={legalEntityFilterOptions}
@@ -306,7 +306,7 @@ export function HRHolidaysPage() {
             onChange={(e) => setImpactEndDate(e.target.value)}
           />
           <Select
-            label="Legal Entity"
+            label="Company"
             value={impactLegalEntity}
             onChange={(e) => setImpactLegalEntity(e.target.value)}
             options={legalEntityFormOptions}
@@ -329,14 +329,10 @@ export function HRHolidaysPage() {
             <NotAvailableBanner description="Holiday impact endpoint is not available in this backend." />
           </div>
         ) : impactData ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
             <div className="rounded-lg border border-gray-100 bg-white p-3">
               <p className="text-xs text-gray-500">Attendance Events</p>
               <p className="text-lg font-semibold">{impactData.attendance_events_on_holidays}</p>
-            </div>
-            <div className="rounded-lg border border-gray-100 bg-white p-3">
-              <p className="text-xs text-gray-500">Worklog Entries</p>
-              <p className="text-lg font-semibold">{impactData.worklog_entries_on_holidays}</p>
             </div>
             <div className="rounded-lg border border-gray-100 bg-white p-3">
               <p className="text-xs text-gray-500">Approved Leave</p>
@@ -439,7 +435,7 @@ export function HRHolidaysPage() {
             onChange={(e) => setFormData((prev) => ({ ...prev, country_code: e.target.value.toUpperCase() }))}
           />
           <Select
-            label="Legal Entity Scope"
+            label="Company Scope"
             value={formData.legal_entity}
             onChange={(e) => setFormData((prev) => ({ ...prev, legal_entity: e.target.value }))}
             options={legalEntityFormOptions}

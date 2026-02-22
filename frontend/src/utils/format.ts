@@ -1,6 +1,7 @@
 /**
  * Formatting Utilities
  */
+import { addWeeks, endOfISOWeek, getISOWeek, getISOWeekYear, startOfISOWeek } from 'date-fns';
 
 /**
  * Format minutes as "Xh Ym"
@@ -55,7 +56,10 @@ export function formatTime(timeStr: string | Date): string {
  * Format date as "YYYY-MM-DD" for API
  */
 export function toApiDate(date: Date): string {
-  return date.toISOString().split('T')[0];
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /**
@@ -126,10 +130,8 @@ export function getRelativeTime(dateStr: string): string {
  */
 export function getWeekParam(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  const year = d.getFullYear();
-  const jan4 = new Date(d.getFullYear(), 0, 4);
-  const jan4Day = jan4.getDay() || 7;
-  const weekNum = Math.ceil(((d.getTime() - jan4.getTime()) / 86400000 + jan4Day - 1) / 7);
+  const year = getISOWeekYear(d);
+  const weekNum = getISOWeek(d);
   return `${year}-W${weekNum.toString().padStart(2, '0')}`;
 }
 
@@ -151,15 +153,10 @@ export function getWeekFromParam(param: string | null): { start: Date; end: Date
   const yearNum = parseInt(year, 10);
   const weekNum = parseInt(week, 10);
 
-  // Calculate week start from ISO week
-  const jan4 = new Date(yearNum, 0, 4);
-  const jan4Day = jan4.getDay() || 7;
-  const weekStart = new Date(jan4);
-  weekStart.setDate(jan4.getDate() - jan4Day + 1 + (weekNum - 1) * 7);
+  const isoWeek1Start = startOfISOWeek(new Date(yearNum, 0, 4));
+  const weekStart = addWeeks(isoWeek1Start, weekNum - 1);
   weekStart.setHours(0, 0, 0, 0);
-
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 6);
+  const weekEnd = endOfISOWeek(weekStart);
   weekEnd.setHours(23, 59, 59, 999);
 
   return { start: weekStart, end: weekEnd };

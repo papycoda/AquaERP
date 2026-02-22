@@ -5,7 +5,7 @@ from drf_spectacular.utils import extend_schema
 from django.utils import timezone
 from datetime import datetime
 from .models import Timesheet
-from .serializers import TimesheetSerializer
+from .serializers import TimesheetDetailSerializer, TimesheetListSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
 from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
 from audit.services import log_action
@@ -35,7 +35,7 @@ class CurrentTimesheetView(generics.GenericAPIView):
         timesheet = get_or_create_timesheet(employee, week_start)
         timesheet = recompute_timesheet(timesheet)
 
-        serializer = TimesheetSerializer(timesheet)
+        serializer = TimesheetDetailSerializer(timesheet)
 
         return Response(serializer.data)
 
@@ -46,7 +46,7 @@ class ManagerSubmittedTimesheetListView(generics.ListAPIView):
     """
 
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
-    serializer_class = TimesheetSerializer
+    serializer_class = TimesheetListSerializer
 
     @extend_schema(
         summary='List submitted timesheets for manager',
@@ -80,7 +80,7 @@ class TimesheetDetailView(generics.RetrieveAPIView):
     Get specific timesheet by ID.
     """
     permission_classes = [IsAuthenticated]
-    serializer_class = TimesheetSerializer
+    serializer_class = TimesheetDetailSerializer
     lookup_field = 'id'
 
     @extend_schema(
@@ -112,7 +112,7 @@ class TimesheetDetailView(generics.RetrieveAPIView):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        serializer = TimesheetSerializer(timesheet)
+        serializer = TimesheetDetailSerializer(timesheet)
         return Response(serializer.data)
 
 
@@ -163,7 +163,7 @@ class TimesheetSubmitView(generics.GenericAPIView):
             after={'status': timesheet.status}
         )
 
-        serializer = TimesheetSerializer(timesheet)
+        serializer = TimesheetDetailSerializer(timesheet)
         return Response(serializer.data)
 
 
@@ -221,7 +221,7 @@ class TimesheetApproveView(generics.GenericAPIView):
             after={'status': timesheet.status}
         )
 
-        serializer = TimesheetSerializer(timesheet)
+        serializer = TimesheetDetailSerializer(timesheet)
         return Response(serializer.data)
 
 
@@ -284,7 +284,7 @@ class TimesheetRejectView(generics.GenericAPIView):
             after={'status': timesheet.status, 'rejection_reason': timesheet.rejection_reason}
         )
 
-        serializer = TimesheetSerializer(timesheet)
+        serializer = TimesheetDetailSerializer(timesheet)
         return Response(serializer.data)
 
 

@@ -1125,16 +1125,21 @@ class WeeklyFlightBulkView(generics.GenericAPIView):
                     created_flights.append(flight)
 
                 # Audit log
+                # Audit logs require a non-null UUID entity_id. For bulk operations,
+                # use the first created flight when available, otherwise fall back to org.
+                log_entity_type = 'WeeklyFlight' if created_flights else 'Org'
+                log_entity_id = created_flights[0].id if created_flights else org.id
                 log_action(
                     org=org,
                     actor=request.user.employee_profile,
                     action='bulk_save_weekly_flights',
-                    entity_type='WeeklyFlight',
-                    entity_id=None,
+                    entity_type=log_entity_type,
+                    entity_id=log_entity_id,
                     before={'deleted_count': deleted_count},
                     after={
                         'week_start': str(week_start),
-                        'created_count': len(created_flights)
+                        'created_count': len(created_flights),
+                        'created_ids': [str(f.id) for f in created_flights],
                     }
                 )
 
@@ -1144,12 +1149,12 @@ class WeeklyFlightBulkView(generics.GenericAPIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-        # Return the saved flights
-        response_serializer = WeeklyFlightSerializer(created_flights, many=True)
+        # Return the saved flights. Pass model instances directly to avoid
+        # double-serializing nested relation fields.
         return Response(
             WeeklyFlightBulkResponseSerializer({
                 'week_start': week_start,
-                'flights': response_serializer.data
+                'flights': created_flights,
             }).data,
             status=status.HTTP_201_CREATED
         )

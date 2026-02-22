@@ -19,7 +19,8 @@ const attendanceEventPayloadSchema = z.object({
   accuracy_m: z.number().int().min(0).max(50000).optional().nullable(),
   device_id: z.string().min(1).max(64),
   ip: z.string().max(45).optional().nullable(),
-  user_agent: z.string().max(2048).optional().nullable()
+  user_agent: z.string().max(2048).optional().nullable(),
+  work_note: z.string().max(5000).optional()
 });
 
 const queuedAttendanceEventSchema = z.object({

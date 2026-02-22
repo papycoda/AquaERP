@@ -9,7 +9,6 @@ from attendance.models import AttendanceEvent
 from core.models import EmployeeProfile, LegalEntity
 from core.permissions import IsManagerOrAdmin, IsOrgAdmin, get_fresh_employee_profile
 from leave.models import LeaveRequest
-from worklogs.models import WorkLogEntry
 
 from .models import Holiday
 from .serializers import (
@@ -239,14 +238,14 @@ class HolidayImportView(generics.GenericAPIView):
 
 class HolidayImpactView(generics.GenericAPIView):
     """
-    Analyze holiday impact on attendance/worklogs/leave for a date range.
+    Analyze holiday impact on attendance/leave for a date range.
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
     serializer_class = HolidayImpactQuerySerializer
 
     @extend_schema(
         summary='Analyze holiday impact',
-        description='Return high-level impact metrics for attendance, worklogs and leave in a date range'
+        description='Return high-level impact metrics for attendance and leave in a date range'
     )
     def get(self, request):
         params = self.get_serializer(data=request.query_params)
@@ -293,7 +292,6 @@ class HolidayImpactView(generics.GenericAPIView):
                     'holiday_days': 0,
                     'holidays': [],
                     'attendance_events_on_holidays': 0,
-                    'worklog_entries_on_holidays': 0,
                     'approved_leave_requests_overlapping': 0,
                     'pending_leave_requests_overlapping': 0,
                     'impacted_employees': 0,
@@ -304,11 +302,6 @@ class HolidayImpactView(generics.GenericAPIView):
             org=employee.org,
             employee__in=scoped_employees,
             server_ts__date__in=holiday_dates,
-        )
-        worklog_queryset = WorkLogEntry.objects.filter(
-            org=employee.org,
-            employee__in=scoped_employees,
-            date__in=holiday_dates,
         )
         leave_queryset = LeaveRequest.objects.filter(
             org=employee.org,
@@ -331,10 +324,8 @@ class HolidayImpactView(generics.GenericAPIView):
                 pending_count += 1
 
         attendance_employee_ids = set(attendance_queryset.values_list('employee_id', flat=True).distinct())
-        worklog_employee_ids = set(worklog_queryset.values_list('employee_id', flat=True).distinct())
         impacted_employee_ids = (
             {str(employee_id) for employee_id in attendance_employee_ids}
-            | {str(employee_id) for employee_id in worklog_employee_ids}
             | leave_employee_ids
         )
 
@@ -348,7 +339,6 @@ class HolidayImpactView(generics.GenericAPIView):
                 'holiday_days': len(holiday_dates),
                 'holidays': HolidaySerializer(holiday_queryset, many=True).data,
                 'attendance_events_on_holidays': attendance_queryset.count(),
-                'worklog_entries_on_holidays': worklog_queryset.count(),
                 'approved_leave_requests_overlapping': approved_count,
                 'pending_leave_requests_overlapping': pending_count,
                 'impacted_employees': len(impacted_employee_ids),

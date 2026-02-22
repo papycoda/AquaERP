@@ -11,9 +11,49 @@ import {
   useGeolocation
 } from '../../hooks';
 import { toApiDate, formatTime } from '../../utils/format';
-import { Button, Card, Modal, Select, Skeleton, Badge } from '../../components/common';
+import { Button, Card, Modal, Select, Skeleton, Badge, Textarea } from '../../components/common';
 import type { AttendanceEventType } from '../../types';
 import { getApiError } from '../../api/client';
+
+type ActiveWorkContext = {
+  assignment_id: string;
+  note: string;
+  date: string;
+  started_at: string;
+};
+
+const ACTIVE_WORK_CONTEXT_KEY = 'active_clock_work_context';
+
+function loadActiveWorkContext(): ActiveWorkContext | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_WORK_CONTEXT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<ActiveWorkContext>;
+    if (
+      typeof parsed.assignment_id !== 'string'
+      || typeof parsed.note !== 'string'
+      || typeof parsed.date !== 'string'
+      || typeof parsed.started_at !== 'string'
+    ) {
+      localStorage.removeItem(ACTIVE_WORK_CONTEXT_KEY);
+      return null;
+    }
+    return parsed as ActiveWorkContext;
+  } catch {
+    localStorage.removeItem(ACTIVE_WORK_CONTEXT_KEY);
+    return null;
+  }
+}
+
+function saveActiveWorkContext(context: ActiveWorkContext): void {
+  localStorage.setItem(ACTIVE_WORK_CONTEXT_KEY, JSON.stringify(context));
+}
+
+function clearActiveWorkContext(): void {
+  localStorage.removeItem(ACTIVE_WORK_CONTEXT_KEY);
+}
 
 export function ClockPage() {
   const today = toApiDate(new Date());
@@ -34,6 +74,9 @@ export function ClockPage() {
   const [gpsData, setGpsData] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [eventError, setEventError] = useState<string>('');
+  const [workSummary, setWorkSummary] = useState<string>('');
+  const [autoLogNotice, setAutoLogNotice] = useState<string>('');
+  const [activeWorkContext, setActiveWorkContext] = useState<ActiveWorkContext | null>(() => loadActiveWorkContext());
 
   useEffect(() => {
     if (!selectedAssignment && validDefaultAssignment) {
@@ -59,11 +102,23 @@ export function ClockPage() {
   const canStartBreak = isClockedIn && dayData?.last_event_type !== 'BREAK_START';
   const canEndBreak = dayData?.last_event_type === 'BREAK_START';
 
+  useEffect(() => {
+    if (!isClockedIn && activeWorkContext) {
+      clearActiveWorkContext();
+      setActiveWorkContext(null);
+    }
+  }, [isClockedIn, activeWorkContext]);
+
   const handleClockAction = async (type: AttendanceEventType) => {
     if (!selectedAssignment) {
       return;
     }
 
+    if (type === 'IN') {
+      setWorkSummary(activeWorkContext?.note || '');
+    }
+
+    setAutoLogNotice('');
     setEventError('');
     setPendingEventType(type);
 
@@ -78,33 +133,71 @@ export function ClockPage() {
 
   const confirmEvent = async () => {
     if (!pendingEventType || !selectedAssignment) return;
+    const eventType = pendingEventType;
+    const selected = assignmentsArray.find(a => a.id === selectedAssignment);
 
     // Verify assignment is still valid
-    if (!assignmentsArray.find(a => a.id === selectedAssignment)) {
+    if (!selected) {
       setEventError('Selected assignment is no longer available. Please select a valid assignment.');
       return;
     }
 
+    if (eventType === 'IN' && !workSummary.trim()) {
+      setEventError('Add what you are working on before clocking in.');
+      return;
+    }
+
     setEventError('');
+    const clientTimestamp = new Date().toISOString();
+    let result: Awaited<ReturnType<typeof createEvent.mutateAsync>>;
+
     try {
-      await createEvent.mutateAsync({
+      result = await createEvent.mutateAsync({
         assignment_id: selectedAssignment,
-        type: pendingEventType,
-        client_ts: new Date().toISOString(),
+        type: eventType,
+        client_ts: clientTimestamp,
         lat: gpsData?.lat,
         lng: gpsData?.lng,
         accuracy_m: gpsData?.accuracy,
         device_id: deviceId,
-        user_agent: navigator.userAgent
+        user_agent: navigator.userAgent,
       });
     } catch (error) {
       setEventError(getApiError(error));
       return;
     }
 
+    if (eventType === 'IN') {
+      const startedAt = result.success && result.data ? result.data.event.server_ts : clientTimestamp;
+      const context: ActiveWorkContext = {
+        assignment_id: selected.id,
+        note: workSummary.trim(),
+        date: today,
+        started_at: startedAt
+      };
+      saveActiveWorkContext(context);
+      setActiveWorkContext(context);
+      setAutoLogNotice(
+        result.success
+          ? 'Clocked in. Work context saved for this shift.'
+          : 'Clock-in queued offline. Work context saved locally.'
+      );
+    }
+
+    if (eventType === 'OUT' && result.success) {
+      setAutoLogNotice('Clocked out successfully.');
+      clearActiveWorkContext();
+      setActiveWorkContext(null);
+    }
+
+    if (eventType === 'OUT' && !result.success) {
+      setAutoLogNotice('Clock-out queued offline.');
+    }
+
     setShowConfirmModal(false);
     setGpsData(null);
     setPendingEventType(null);
+    setWorkSummary('');
   };
 
   const getEventLabel = (type: AttendanceEventType) => {
@@ -116,6 +209,9 @@ export function ClockPage() {
     };
     return labels[type];
   };
+  const activeContextAssignment = activeWorkContext
+    ? assignmentsArray.find(a => a.id === activeWorkContext.assignment_id)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -183,6 +279,11 @@ export function ClockPage() {
             End Break
           </Button>
         </div>
+        {autoLogNotice ? (
+          <div className="mx-auto mt-4 max-w-xl rounded-lg border border-aqua-200 bg-aqua-50 p-3 text-left text-sm text-aqua-800">
+            {autoLogNotice}
+          </div>
+        ) : null}
       </Card>
 
       {/* Assignment Selection */}
@@ -202,6 +303,17 @@ export function ClockPage() {
         ) : (
           <p className="text-yellow-700">No active assignments found. Please contact your manager.</p>
         )}
+        {activeWorkContext ? (
+          <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            <p className="font-medium text-slate-900">Active Work Context</p>
+            <p className="mt-1">
+              {activeContextAssignment
+                ? `${activeContextAssignment.client_name} - ${activeContextAssignment.project_name}`
+                : 'Assignment selected at clock-in'}
+            </p>
+            <p className="mt-1 text-slate-600">{activeWorkContext.note}</p>
+          </div>
+        ) : null}
       </Card>
 
       {/* Today's Events */}
@@ -234,6 +346,7 @@ export function ClockPage() {
           setGpsData(null);
           setPendingEventType(null);
           setEventError('');
+          setWorkSummary('');
         }}
         title="Confirm Clock Event"
         footer={
@@ -245,11 +358,15 @@ export function ClockPage() {
                 setGpsData(null);
                 setPendingEventType(null);
                 setEventError('');
+                setWorkSummary('');
               }}
             >
               Cancel
             </Button>
-            <Button onClick={confirmEvent} disabled={createEvent.isPending}>
+            <Button
+              onClick={confirmEvent}
+              disabled={createEvent.isPending || (pendingEventType === 'IN' && !workSummary.trim())}
+            >
               {createEvent.isPending ? 'Recording...' : 'Confirm'}
             </Button>
           </>
@@ -259,6 +376,24 @@ export function ClockPage() {
           <p className="text-slate-700">
             You are about to record: <strong className="text-slate-900">{getEventLabel(pendingEventType || 'IN')}</strong>
           </p>
+
+          {pendingEventType === 'IN' ? (
+            <Textarea
+              label="What are you working on?"
+              rows={3}
+              value={workSummary}
+              onChange={(e) => setWorkSummary(e.target.value)}
+              placeholder="Describe the work you are starting (required)"
+              required
+            />
+          ) : null}
+
+          {pendingEventType === 'OUT' && activeWorkContext ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <p className="text-sm font-medium text-slate-900">Saved Work Context</p>
+              <p className="mt-1 text-sm text-slate-700">{activeWorkContext.note}</p>
+            </div>
+          ) : null}
 
           {gpsData ? (
             <div className="rounded-lg border border-aqua-200 bg-aqua-50 p-3">

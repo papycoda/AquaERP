@@ -55,13 +55,13 @@ INSTALLED_APPS = [
     'django_filters',
     'core',
     'attendance',
-    'worklogs',
     'timesheets',
     'leave',
     'holidays',
     'exceptions',
     'hr',
     'audit',
+    'notifications',
 ]
 
 MIDDLEWARE = [

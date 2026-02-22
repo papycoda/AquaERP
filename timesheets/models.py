@@ -32,7 +32,6 @@ class Timesheet(models.Model):
 
     # Totals
     total_attendance_minutes = models.IntegerField(default=0)
-    total_worklog_minutes = models.IntegerField(default=0)
     expected_minutes = models.IntegerField(default=0)
     extra_minutes = models.IntegerField(default=0)
 
@@ -45,23 +44,3 @@ class Timesheet(models.Model):
         indexes = [
             models.Index(fields=['status', 'week_start']),
         ]
-
-
-class TimesheetDay(models.Model):
-    """Daily breakdown within a timesheet (optional for MVP)."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    org = models.ForeignKey(Org, on_delete=models.CASCADE, related_name='timesheet_days')
-    timesheet = models.ForeignKey(Timesheet, on_delete=models.CASCADE, related_name='days')
-
-    date = models.DateField()
-    attendance_minutes = models.IntegerField(default=0)
-    break_minutes = models.IntegerField(default=0)
-    worklog_minutes = models.IntegerField(default=0)
-    flags_count = models.IntegerField(default=0)
-
-    def __str__(self):
-        return f"{self.timesheet} - {self.date}"
-
-    class Meta:
-        db_table = 'timesheet_days'
-        unique_together = [['timesheet', 'date']]

@@ -121,14 +121,10 @@ export function ManagerTimesheetsPage() {
                 <TimesheetStatusBadge status={timesheet.status} />
               </div>
 
-              <div className="mb-4 grid grid-cols-3 gap-4">
+              <div className="mb-4 grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-xs text-gray-500">Attendance</p>
                   <p className="font-medium">{formatMinutes(timesheet.total_attendance_minutes || 0)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-500">Worklog</p>
-                  <p className="font-medium">{formatMinutes(timesheet.total_worklog_minutes || 0)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500">Extra</p>

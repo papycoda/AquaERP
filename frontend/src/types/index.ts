@@ -121,10 +121,21 @@ export interface Client {
 
 export interface ClientCreateInput {
   name: string;
+  initial_project_name?: string;
+  initial_site_name?: string;
+  initial_site_address?: string | null;
+  initial_site_lat?: string | null;
+  initial_site_lng?: string | null;
+  initial_site_radius_m?: number;
 }
 
 export interface ClientUpdateInput {
   name?: string;
+}
+
+export interface ClientCreateResult extends Client {
+  created_project_id?: string | null;
+  created_site_id?: string | null;
 }
 
 export interface Project {
@@ -533,4 +544,48 @@ export interface WeeklyFlight {
   employee_name: string;
   destination: string;
   cost: number;
+}
+
+// ============================================================
+// Notification Types
+// ============================================================
+
+export type NotificationType = 'REMINDER' | 'ALERT' | 'SUMMARY';
+
+export interface Notification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  action_link?: string | null;
+  action_label?: string | null;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+  recipient_name?: string;
+  recipient_email?: string;
+}
+
+export interface NotificationListResponse {
+  notifications: Notification[];
+  unread_count: number;
+}
+
+export interface NotificationPreference {
+  id: string;
+  employee: string;
+  employee_name?: string;
+  employee_email?: string;
+  enable_in_app: boolean;
+  enable_missed_clock_in: boolean;
+  enable_forgot_clock_out: boolean;
+  enable_still_clocked_in: boolean;
+  enable_email: boolean;
+  email_missed_clock_in: boolean;
+  email_forgot_clock_out: boolean;
+  email_still_clocked_in: boolean;
+  email_daily_summary: boolean;
+  work_start_time: string;
+  work_end_time: string;
+  late_threshold: string;
 }

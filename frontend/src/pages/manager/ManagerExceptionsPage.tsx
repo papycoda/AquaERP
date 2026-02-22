@@ -28,19 +28,11 @@ export function ManagerExceptionsPage() {
   });
 
   const exceptionCodes: ExceptionCode[] = [
-    'GPS_MISSING',
-    'GPS_POOR_ACCURACY',
-    'DEVICE_CHANGED',
-    'OVERLAPPING_SESSION',
-    'OUTSIDE_GEOFENCE',
+    'GPS_ISSUE',
+    'SUSPICIOUS_ACTIVITY',
+    'SESSION_ERROR',
+    'GEOFENCE_VIOLATION',
     'MISSING_CLOCK_OUT',
-    'WORKLOG_GT_ATTENDANCE',
-    'OUT_WITHOUT_IN',
-    'BREAK_END_WITHOUT_START',
-    'BREAK_OVERLAP',
-    'BURST_EVENTS',
-    'OFFLINE_CLOCK',
-    'OFFLINE_SYNC_BURST'
   ];
 
   const handleResolveClick = (exceptionItem: ExceptionFlag) => {

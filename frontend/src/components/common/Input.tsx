@@ -7,10 +7,11 @@ import { InputHTMLAttributes, forwardRef, TextareaHTMLAttributes } from 'react';
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, className = '', ...props }, ref) => {
+  ({ label, error, hint, className = '', ...props }, ref) => {
     return (
       <div className="w-full">
         {label && (
@@ -39,6 +40,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         {error && (
           <p className="mt-1 text-sm text-red-600">{error}</p>
         )}
+        {hint && (
+          <p className="mt-1 text-xs text-gray-500">{hint}</p>
+        )}
       </div>
     );
   }
@@ -49,10 +53,11 @@ Input.displayName = 'Input';
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ label, error, className = '', ...props }, ref) => {
+  ({ label, error, hint, className = '', ...props }, ref) => {
     return (
       <div className="w-full">
         {label && (
@@ -82,6 +87,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         {error && (
           <p className="mt-1 text-sm text-red-600">{error}</p>
         )}
+        {hint && (
+          <p className="mt-1 text-xs text-gray-500">{hint}</p>
+        )}
       </div>
     );
   }
@@ -92,12 +100,13 @@ Textarea.displayName = 'Textarea';
 interface SelectProps extends InputHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
+  hint?: string;
   options: { value: string; label: string }[];
   placeholder?: string;
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ label, error, options, placeholder, className = '', ...props }, ref) => {
+  ({ label, error, hint, options, placeholder, className = '', ...props }, ref) => {
     return (
       <div className="w-full">
         {label && (
@@ -135,6 +144,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         </select>
         {error && (
           <p className="mt-1 text-sm text-red-600">{error}</p>
+        )}
+        {hint && (
+          <p className="mt-1 text-xs text-gray-500">{hint}</p>
         )}
       </div>
     );

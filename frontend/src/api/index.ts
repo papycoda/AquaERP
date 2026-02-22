@@ -10,15 +10,12 @@ import type {
   AttendanceEventResponse,
   AttendanceDay,
   AttendanceWeek,
-  WorkLogEntry,
-  WorkLogWeek,
   Timesheet,
   LeaveType,
   LeaveBalance,
   LeaveRequest,
   ExceptionFlag,
   AttendanceEventCreate,
-  WorkLogEntryCreate,
   LeaveRequestCreate,
   ExceptionResolve
 } from '../types';
@@ -74,19 +71,6 @@ export const attendanceApi = {
 
   getWeek: async (weekStart: string) => {
     const response = await api.get<AttendanceWeek>(`/attendance/week/?week_start=${weekStart}`);
-    return response.data;
-  }
-};
-
-// Worklog APIs
-export const worklogApi = {
-  createEntry: async (data: WorkLogEntryCreate) => {
-    const response = await api.post<WorkLogEntry>('/worklogs/', data);
-    return response.data;
-  },
-
-  getWeek: async (weekStart: string) => {
-    const response = await api.get<WorkLogWeek>(`/worklogs/week/?week_start=${weekStart}`);
     return response.data;
   }
 };

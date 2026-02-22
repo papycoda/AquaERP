@@ -9,7 +9,7 @@ export function HRWorkProjectsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Work Projects</h1>
-        <p className="text-gray-500">Maintain project definitions used for staffing and worklogs.</p>
+        <p className="text-gray-500">Maintain project definitions used for staffing and assignments.</p>
       </div>
 
       <NotAvailableBanner
