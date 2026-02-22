@@ -7,6 +7,7 @@ urlpatterns = [
     path('legal-entities/', views.HRLegalEntityListView.as_view(), name='hr_legal_entities_list'),
     path('people/', views.HRPeopleListView.as_view(), name='hr_people_list'),
     path('people/<uuid:id>/', views.HRPeopleDetailView.as_view(), name='hr_people_detail'),
+    path('people/<uuid:id>/offboard/', views.EmployeeOffboardView.as_view(), name='hr_people_offboard'),
 
     # Staff Directory (HR Admin only, cross-legal-entity search)
     path('staff-directory/', views.StaffDirectoryListView.as_view(), name='hr_staff_directory'),
@@ -31,6 +32,11 @@ urlpatterns = [
     path('assignments/<uuid:id>/end/', views.HREndAssignmentView.as_view(), name='hr_assignment_end'),
     # Bulk Assignment Management
     path('assignments/bulk/', views.HRAssignmentBulkCreateView.as_view(), name='hr_assignment_bulk_create'),
+
+    # Weekly Flights
+    path('flights/', views.WeeklyFlightListView.as_view(), name='hr_weekly_flights'),
+    path('flights/bulk/', views.WeeklyFlightBulkView.as_view(), name='hr_weekly_flights_bulk'),
+    path('flights/<uuid:id>/', views.WeeklyFlightDetailView.as_view(), name='hr_weekly_flight_detail'),
 
     # User Provisioning (HR + IT workflow)
     path('provisioning/create/', views.ProvisioningCreateView.as_view(), name='hr_provisioning_create'),

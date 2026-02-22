@@ -1,5 +1,8 @@
+from django.db import transaction
 from rest_framework import serializers
+
 from .models import Org, LegalEntity, Department, User, EmployeeProfile, Client, Project, Task, ClientSite, Assignment
+from .permissions import get_fresh_employee_profile
 
 
 class OrgSerializer(serializers.ModelSerializer):
@@ -28,7 +31,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'email', 'first_name', 'last_name', 'full_name', 'is_active']
+        fields = ['id', 'email', 'first_name', 'last_name', 'full_name', 'birth_date', 'is_active']
         read_only_fields = ['id']
         extra_kwargs = {
             'password': {'write_only': True}
@@ -65,7 +68,8 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'org', 'user', 'user_id', 'primary_legal_entity', 'legal_entity_name',
             'department', 'department_name', 'manager', 'manager_name', 'role',
-            'is_active', 'created_at', 'updated_at'
+            'is_active', 'onboarding_status', 'exit_date', 'exit_reason',
+            'property_retrieved', 'property_notes', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -85,6 +89,131 @@ class ClientSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class ClientCreateUpdateSerializer(serializers.ModelSerializer):
+    initial_project_name = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+    )
+    initial_site_name = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+    )
+    initial_site_address = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+    initial_site_lat = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    initial_site_lng = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    initial_site_radius_m = serializers.IntegerField(
+        write_only=True,
+        required=False,
+        min_value=1,
+        max_value=5000,
+    )
+
+    class Meta:
+        model = Client
+        fields = [
+            'name',
+            'initial_project_name',
+            'initial_site_name',
+            'initial_site_address',
+            'initial_site_lat',
+            'initial_site_lng',
+            'initial_site_radius_m',
+        ]
+
+    def validate_name(self, value):
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError('Request context is required.')
+
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise serializers.ValidationError('Employee profile not found.')
+
+        normalized = value.strip()
+        if not normalized:
+            raise serializers.ValidationError('Client name is required.')
+
+        queryset = Client.objects.filter(org=employee.org, name__iexact=normalized)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+
+        if queryset.exists():
+            raise serializers.ValidationError('A client with this name already exists.')
+
+        return normalized
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+
+        initial_site_name = (attrs.get('initial_site_name') or '').strip()
+        has_site_details_without_name = any(
+            attrs.get(field) is not None and attrs.get(field) != ''
+            for field in ['initial_site_address', 'initial_site_lat', 'initial_site_lng', 'initial_site_radius_m']
+        )
+        if not initial_site_name and has_site_details_without_name:
+            raise serializers.ValidationError(
+                {'initial_site_name': 'Site name is required when providing site details.'}
+            )
+
+        attrs['initial_project_name'] = (attrs.get('initial_project_name') or '').strip()
+        attrs['initial_site_name'] = initial_site_name
+        return attrs
+
+    def create(self, validated_data):
+        initial_project_name = validated_data.pop('initial_project_name', '')
+        initial_site_name = validated_data.pop('initial_site_name', '')
+        initial_site_address = validated_data.pop('initial_site_address', None)
+        initial_site_lat = validated_data.pop('initial_site_lat', None)
+        initial_site_lng = validated_data.pop('initial_site_lng', None)
+        initial_site_radius_m = validated_data.pop('initial_site_radius_m', 150)
+
+        with transaction.atomic():
+            client = Client.objects.create(**validated_data)
+
+            created_project = None
+            if initial_project_name:
+                created_project = Project.objects.create(
+                    org=client.org,
+                    client=client,
+                    name=initial_project_name,
+                )
+
+            created_site = None
+            if initial_site_name:
+                created_site = ClientSite.objects.create(
+                    org=client.org,
+                    client=client,
+                    name=initial_site_name,
+                    address=initial_site_address,
+                    lat=initial_site_lat,
+                    lng=initial_site_lng,
+                    radius_m=initial_site_radius_m,
+                )
+
+        client._created_project_id = str(created_project.id) if created_project else None
+        client._created_site_id = str(created_site.id) if created_site else None
+        return client
+
+
 class ProjectSerializer(serializers.ModelSerializer):
     client_name = serializers.CharField(source='client.name', read_only=True)
 
@@ -92,6 +221,58 @@ class ProjectSerializer(serializers.ModelSerializer):
         model = Project
         fields = ['id', 'org', 'client', 'client_name', 'name', 'created_at', 'updated_at']
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
+    client_id = serializers.UUIDField(write_only=True, required=False)
+
+    class Meta:
+        model = Project
+        fields = ['client_id', 'name']
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError('Request context is required.')
+
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise serializers.ValidationError('Employee profile not found.')
+
+        client_id = attrs.pop('client_id', None)
+        client = None
+        if client_id:
+            try:
+                client = Client.objects.get(id=client_id, org=employee.org)
+            except Client.DoesNotExist:
+                raise serializers.ValidationError(
+                    {'client_id': 'Client not found in your organization.'}
+                )
+        elif self.instance:
+            client = self.instance.client
+        else:
+            raise serializers.ValidationError({'client_id': 'This field is required.'})
+
+        name = attrs.get('name', self.instance.name if self.instance else '')
+        normalized_name = name.strip()
+        if not normalized_name:
+            raise serializers.ValidationError({'name': 'Project name is required.'})
+
+        duplicates = Project.objects.filter(
+            org=employee.org,
+            client=client,
+            name__iexact=normalized_name,
+        )
+        if self.instance:
+            duplicates = duplicates.exclude(id=self.instance.id)
+        if duplicates.exists():
+            raise serializers.ValidationError(
+                {'name': 'A project with this name already exists for the selected client.'}
+            )
+
+        attrs['client'] = client
+        attrs['name'] = normalized_name
+        return attrs
 
 
 class TaskSerializer(serializers.ModelSerializer):
@@ -115,6 +296,62 @@ class ClientSiteSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class ClientSiteCreateUpdateSerializer(serializers.ModelSerializer):
+    client_id = serializers.UUIDField(write_only=True, required=False)
+
+    class Meta:
+        model = ClientSite
+        fields = ['client_id', 'name', 'address', 'lat', 'lng', 'radius_m']
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError('Request context is required.')
+
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise serializers.ValidationError('Employee profile not found.')
+
+        client_id = attrs.pop('client_id', None)
+        client = None
+        if client_id:
+            try:
+                client = Client.objects.get(id=client_id, org=employee.org)
+            except Client.DoesNotExist:
+                raise serializers.ValidationError({'client_id': 'Client not found in your organization.'})
+        elif self.instance:
+            client = self.instance.client
+        else:
+            raise serializers.ValidationError({'client_id': 'This field is required.'})
+
+        name = attrs.get('name', self.instance.name if self.instance else '')
+        normalized_name = name.strip()
+        if not normalized_name:
+            raise serializers.ValidationError({'name': 'Site name is required.'})
+        attrs['name'] = normalized_name
+
+        radius_m = attrs.get('radius_m')
+        if radius_m is None:
+            radius_m = self.instance.radius_m if self.instance else 150
+        if radius_m <= 0 or radius_m > 5000:
+            raise serializers.ValidationError({'radius_m': 'Radius must be between 1 and 5000 meters.'})
+
+        duplicates = ClientSite.objects.filter(
+            org=employee.org,
+            client=client,
+            name__iexact=normalized_name,
+        )
+        if self.instance:
+            duplicates = duplicates.exclude(id=self.instance.id)
+        if duplicates.exists():
+            raise serializers.ValidationError(
+                {'name': 'A site with this name already exists for the selected client.'}
+            )
+
+        attrs['client'] = client
+        return attrs
+
+
 class AssignmentSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
     project_name = serializers.CharField(source='project.name', read_only=True)
@@ -126,7 +363,8 @@ class AssignmentSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'org', 'employee', 'employee_name', 'legal_entity', 'client', 'client_name',
             'project', 'project_name', 'site', 'site_name', 'policy', 'start_date',
-            'end_date', 'is_active', 'created_at', 'updated_at'
+            'end_date', 'is_active', 'work_area', 'check_in_lat', 'check_in_lng',
+            'check_in_time', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 

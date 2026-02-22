@@ -8,13 +8,13 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from attendance.models import AttendanceEvent
-from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project, Task
+from audit.models import AuditLog
+from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project
 from exceptions.models import ExceptionFlag
 from holidays.models import Holiday
 from leave.models import LeaveBalance, LeaveRequest, LeaveType
 from timesheets.models import Timesheet
 from timesheets.services import get_week_start
-from worklogs.models import WorkLogEntry
 
 
 class EndToEndEndpointTests(APITestCase):
@@ -60,7 +60,6 @@ class EndToEndEndpointTests(APITestCase):
 
         self.client_obj = Client.objects.create(org=self.org, name='Acme')
         self.project = Project.objects.create(org=self.org, client=self.client_obj, name='Acme Project')
-        self.task = Task.objects.create(org=self.org, project=self.project, name='Ops Task')
         self.site = ClientSite.objects.create(
             org=self.org,
             client=self.client_obj,
@@ -105,7 +104,6 @@ class EndToEndEndpointTests(APITestCase):
         )
         self.client_b = Client.objects.create(org=self.org_b, name='OtherClient')
         self.project_b = Project.objects.create(org=self.org_b, client=self.client_b, name='OtherProject')
-        self.task_b = Task.objects.create(org=self.org_b, project=self.project_b, name='Other Task')
         self.site_b = ClientSite.objects.create(org=self.org_b, client=self.client_b, name='OtherSite')
 
     def _create_profile(
@@ -188,7 +186,7 @@ class EndToEndEndpointTests(APITestCase):
             employee=self.employee_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.MEDIUM,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event.id,
             status=ExceptionFlag.Status.OPEN,
@@ -199,13 +197,15 @@ class EndToEndEndpointTests(APITestCase):
             ('post', '/api/auth/logout/', {}),
             ('get', '/api/assignments/active/', None),
             ('get', '/api/clients/', None),
+            ('post', '/api/clients/', {'name': 'Unauth Client'}),
+            ('patch', f'/api/clients/{self.client_obj.id}/', {'name': 'Unauth Edit'}),
             ('get', '/api/projects/', None),
             ('get', '/api/sites/', None),
+            ('post', '/api/sites/', {'client_id': str(self.client_obj.id), 'name': 'Unauth Site'}),
+            ('patch', f'/api/sites/{self.site.id}/', {'name': 'Unauth Site Edit'}),
             ('post', '/api/attendance/events/', self._attendance_payload()),
             ('get', f'/api/attendance/day/?date={today}', None),
             ('get', f'/api/attendance/week/?week_start={week_start}', None),
-            ('post', '/api/worklogs/', {'assignment_id': str(self.assignment.id), 'project_id': str(self.project.id), 'date': today, 'minutes': 60}),
-            ('get', f'/api/worklogs/week/?week_start={week_start}', None),
             ('get', '/api/timesheets/current/', None),
             ('get', f'/api/timesheets/{timesheet.id}/', None),
             ('post', f'/api/timesheets/{timesheet.id}/submit/', {}),
@@ -344,6 +344,140 @@ class EndToEndEndpointTests(APITestCase):
         self.assertIn(str(self.assignment.id), employee_assignment_ids)
         self.assertNotIn(str(self.assignment2.id), employee_assignment_ids)
 
+    def test_client_and_site_write_endpoints_permissions_and_validation(self):
+        # Employee cannot write client/site data.
+        self.auth_as(self.employee_user)
+        forbidden_client = self.client.post('/api/clients/', {'name': 'Northwind'}, format='json')
+        self.assertEqual(forbidden_client.status_code, status.HTTP_403_FORBIDDEN)
+
+        forbidden_site = self.client.post(
+            '/api/sites/',
+            {'client_id': str(self.client_obj.id), 'name': 'Yard'},
+            format='json',
+        )
+        self.assertEqual(forbidden_site.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Manager can create and update client/site data.
+        self.auth_as(self.manager_user)
+        create_client = self.client.post('/api/clients/', {'name': 'Northwind'}, format='json')
+        self.assertEqual(create_client.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(create_client.data['name'], 'Northwind')
+        created_client_id = create_client.data['id']
+
+        duplicate_client = self.client.post('/api/clients/', {'name': 'northwind'}, format='json')
+        self.assertEqual(duplicate_client.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('name', duplicate_client.data)
+
+        update_client = self.client.patch(
+            f'/api/clients/{created_client_id}/',
+            {'name': 'Northwind Updated'},
+            format='json',
+        )
+        self.assertEqual(update_client.status_code, status.HTTP_200_OK)
+        self.assertEqual(update_client.data['name'], 'Northwind Updated')
+
+        # Cross-org object lookup is not exposed.
+        cross_org_update = self.client.patch(
+            f'/api/clients/{self.client_b.id}/',
+            {'name': 'Should Not Work'},
+            format='json',
+        )
+        self.assertEqual(cross_org_update.status_code, status.HTTP_404_NOT_FOUND)
+
+        create_site = self.client.post(
+            '/api/sites/',
+            {
+                'client_id': created_client_id,
+                'name': 'Northwind HQ',
+                'radius_m': 200,
+            },
+            format='json',
+        )
+        self.assertEqual(create_site.status_code, status.HTTP_201_CREATED)
+        created_site_id = create_site.data['id']
+        self.assertEqual(create_site.data['name'], 'Northwind HQ')
+
+        duplicate_site = self.client.post(
+            '/api/sites/',
+            {
+                'client_id': created_client_id,
+                'name': 'northwind hq',
+            },
+            format='json',
+        )
+        self.assertEqual(duplicate_site.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('name', duplicate_site.data)
+
+        invalid_radius = self.client.patch(
+            f'/api/sites/{created_site_id}/',
+            {'radius_m': 0},
+            format='json',
+        )
+        self.assertEqual(invalid_radius.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('radius_m', invalid_radius.data)
+
+        cross_org_site_client = self.client.post(
+            '/api/sites/',
+            {
+                'client_id': str(self.client_b.id),
+                'name': 'Cross Org Site',
+            },
+            format='json',
+        )
+        self.assertEqual(cross_org_site_client.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('client_id', cross_org_site_client.data)
+
+        update_site = self.client.patch(
+            f'/api/sites/{created_site_id}/',
+            {
+                'name': 'Northwind West Yard',
+                'address': '12 West Road',
+                'radius_m': 250,
+            },
+            format='json',
+        )
+        self.assertEqual(update_site.status_code, status.HTTP_200_OK)
+        self.assertEqual(update_site.data['name'], 'Northwind West Yard')
+        self.assertEqual(update_site.data['radius_m'], 250)
+
+    def test_client_and_site_write_endpoints_audit_actions(self):
+        self.auth_as(self.manager_user)
+
+        create_client = self.client.post('/api/clients/', {'name': 'Audit Client'}, format='json')
+        self.assertEqual(create_client.status_code, status.HTTP_201_CREATED)
+        client_id = create_client.data['id']
+
+        self.client.patch(
+            f'/api/clients/{client_id}/',
+            {'name': 'Audit Client Updated'},
+            format='json',
+        )
+
+        create_site = self.client.post(
+            '/api/sites/',
+            {
+                'client_id': client_id,
+                'name': 'Audit Site',
+            },
+            format='json',
+        )
+        self.assertEqual(create_site.status_code, status.HTTP_201_CREATED)
+        site_id = create_site.data['id']
+
+        self.client.patch(
+            f'/api/sites/{site_id}/',
+            {'name': 'Audit Site Updated'},
+            format='json',
+        )
+
+        audit_actions = set(
+            AuditLog.objects.filter(org=self.org).values_list('action', flat=True)
+        )
+        self.assertIn('create_client', audit_actions)
+        self.assertIn('update_client', audit_actions)
+        self.assertIn('create_site', audit_actions)
+        self.assertIn('update_site', audit_actions)
+
     def test_attendance_day_week_validation_errors(self):
         self.auth_as(self.employee_user)
         missing_day = self.client.get('/api/attendance/day/')
@@ -358,53 +492,23 @@ class EndToEndEndpointTests(APITestCase):
         invalid_week = self.client.get('/api/attendance/week/?week_start=bad-date')
         self.assertEqual(invalid_week.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_worklog_validation_and_week_errors(self):
+    def test_worklog_endpoints_removed(self):
         self.auth_as(self.employee_user)
         today = date.today().isoformat()
-
-        # Assignment belongs to another employee in the same org.
-        wrong_assignment = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment2.id),
-                'project_id': str(self.project.id),
-                'date': today,
-                'minutes': 60,
-            },
-            format='json',
-        )
-        self.assertEqual(wrong_assignment.status_code, status.HTTP_404_NOT_FOUND)
-
-        mismatch = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment.id),
-                'project_id': str(self.project_b.id),
-                'date': today,
-                'minutes': 60,
-            },
-            format='json',
-        )
-        self.assertEqual(mismatch.status_code, status.HTTP_404_NOT_FOUND)
-
-        wrong_task = self.client.post(
+        week_start = get_week_start(date.today()).isoformat()
+        create_attempt = self.client.post(
             '/api/worklogs/',
             {
                 'assignment_id': str(self.assignment.id),
                 'project_id': str(self.project.id),
-                'task_id': str(self.task_b.id),
                 'date': today,
                 'minutes': 60,
             },
             format='json',
         )
-        self.assertEqual(wrong_task.status_code, status.HTTP_404_NOT_FOUND)
-
-        missing_week = self.client.get('/api/worklogs/week/')
-        self.assertEqual(missing_week.status_code, status.HTTP_400_BAD_REQUEST)
-
-        invalid_week = self.client.get('/api/worklogs/week/?week_start=oops')
-        self.assertEqual(invalid_week.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(create_attempt.status_code, status.HTTP_404_NOT_FOUND)
+        week_attempt = self.client.get(f'/api/worklogs/week/?week_start={week_start}')
+        self.assertEqual(week_attempt.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_holiday_endpoints_and_admin_override_security(self):
         holiday = Holiday.objects.create(org=self.org, date=date(2026, 1, 1), name='New Year', is_public=True, is_override=False)
@@ -554,16 +658,6 @@ class EndToEndEndpointTests(APITestCase):
             server_ts=datetime(2026, 6, 1, 9, 0, tzinfo=dt_timezone.utc)
         )
 
-        WorkLogEntry.objects.create(
-            org=self.org,
-            employee=self.employee_profile,
-            assignment=self.assignment,
-            date=date(2026, 6, 2),
-            project=self.project,
-            task=self.task,
-            minutes=120,
-        )
-
         LeaveRequest.objects.create(
             org=self.org,
             employee=self.employee_profile,
@@ -602,7 +696,6 @@ class EndToEndEndpointTests(APITestCase):
         self.assertEqual(impact.status_code, status.HTTP_200_OK)
         self.assertEqual(impact.data['holiday_days'], 2)
         self.assertEqual(impact.data['attendance_events_on_holidays'], 1)
-        self.assertEqual(impact.data['worklog_entries_on_holidays'], 1)
         self.assertEqual(impact.data['approved_leave_requests_overlapping'], 1)
         self.assertEqual(impact.data['pending_leave_requests_overlapping'], 1)
         self.assertEqual(impact.data['impacted_employees'], 1)
@@ -835,7 +928,7 @@ class EndToEndEndpointTests(APITestCase):
             employee=self.employee_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.HIGH,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event.id,
             status=ExceptionFlag.Status.OPEN,
@@ -890,7 +983,7 @@ class EndToEndEndpointTests(APITestCase):
             employee=cross_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.MEDIUM,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=cross_event.id,
             status=ExceptionFlag.Status.OPEN,

@@ -1,6 +1,7 @@
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.authtoken.models import Token
 from rest_framework.throttling import AnonRateThrottle
 from drf_spectacular.utils import extend_schema
@@ -11,7 +12,9 @@ from .models import Client, Project, ClientSite, Assignment, EmployeeProfile
 from .auth_provisioning import ensure_user_employee_profile
 from .serializers import (
     UserSerializer, CurrentUserSerializer, AssignmentDetailSerializer,
-    ClientSerializer, ProjectSerializer, ClientSiteSerializer
+    ClientSerializer, ClientCreateUpdateSerializer,
+    ProjectSerializer, ProjectCreateUpdateSerializer,
+    ClientSiteSerializer, ClientSiteCreateUpdateSerializer,
 )
 from .permissions import IsManagerOrAdmin, get_fresh_employee_profile
 
@@ -124,12 +127,24 @@ class ActiveAssignmentListView(generics.ListAPIView):
         ).select_related('employee__user', 'project', 'client', 'site', 'legal_entity').order_by('id')
 
 
-class ClientListView(generics.ListAPIView):
+class ClientListView(generics.ListCreateAPIView):
     """
-    List all clients for the org.
+    List clients and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSerializer
+
+    def get_permissions(self):
+        base_permissions = [IsAuthenticated()]
+        if self.request.method == 'POST':
+            base_permissions.append(IsManagerOrAdmin())
+        return base_permissions
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return ClientCreateUpdateSerializer
+        return ClientSerializer
+
     @extend_schema(
         summary='List clients',
         description='Retrieve all clients for the organization'
@@ -140,13 +155,123 @@ class ClientListView(generics.ListAPIView):
             return Client.objects.none()
         return Client.objects.filter(org=employee.org).order_by('name', 'id')
 
+    @extend_schema(
+        summary='Create client',
+        description='Create a client record for the organization (Manager/Admin only)'
+    )
+    def post(self, request, *args, **kwargs):
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise PermissionDenied('Employee profile not found.')
 
-class ProjectListView(generics.ListAPIView):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        client = serializer.save(org=employee.org)
+
+        from audit.services import log_action
+
+        log_action(
+            org=employee.org,
+            actor=employee,
+            action='create_client',
+            entity_type='Client',
+            entity_id=client.id,
+            before={},
+            after={
+                'name': client.name,
+                'created_project_id': getattr(client, '_created_project_id', None),
+                'created_site_id': getattr(client, '_created_site_id', None),
+            },
+        )
+
+        response_data = ClientSerializer(client).data
+        response_data['created_project_id'] = getattr(client, '_created_project_id', None)
+        response_data['created_site_id'] = getattr(client, '_created_site_id', None)
+        return Response(response_data, status=status.HTTP_201_CREATED)
+
+
+class ClientDetailView(generics.RetrieveUpdateAPIView):
     """
-    List projects, optionally filtered by client.
+    Retrieve client details and allow updates for managers/admins.
+    """
+    permission_classes = [IsAuthenticated]
+    lookup_field = 'id'
+
+    def get_permissions(self):
+        base_permissions = [IsAuthenticated()]
+        if self.request.method in ['PUT', 'PATCH']:
+            base_permissions.append(IsManagerOrAdmin())
+        return base_permissions
+
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return ClientCreateUpdateSerializer
+        return ClientSerializer
+
+    def get_queryset(self):
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return Client.objects.none()
+        return Client.objects.filter(org=employee.org)
+
+    @extend_schema(
+        summary='Get client detail',
+        description='Retrieve a specific client in your organization'
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Update client',
+        description='Update a client record (Manager/Admin only)'
+    )
+    def patch(self, request, *args, **kwargs):
+        client = self.get_object()
+        before = {'name': client.name}
+
+        serializer = self.get_serializer(client, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+
+        employee = get_fresh_employee_profile(request.user)
+        if employee:
+            from audit.services import log_action
+
+            log_action(
+                org=employee.org,
+                actor=employee,
+                action='update_client',
+                entity_type='Client',
+                entity_id=updated.id,
+                before=before,
+                after={'name': updated.name},
+            )
+
+        return Response(ClientSerializer(updated).data)
+
+    @extend_schema(exclude=True)
+    def put(self, request, *args, **kwargs):
+        return self.patch(request, *args, **kwargs)
+
+
+class ProjectListView(generics.ListCreateAPIView):
+    """
+    List projects and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ProjectSerializer
+
+    def get_permissions(self):
+        base_permissions = [IsAuthenticated()]
+        if self.request.method == 'POST':
+            base_permissions.append(IsManagerOrAdmin())
+        return base_permissions
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return ProjectCreateUpdateSerializer
+        return ProjectSerializer
+
     @extend_schema(
         summary='List projects',
         description='Retrieve projects, optionally filtered by client_id'
@@ -163,13 +288,55 @@ class ProjectListView(generics.ListAPIView):
 
         return queryset.select_related('client').order_by('name', 'id')
 
+    @extend_schema(
+        summary='Create project',
+        description='Create a project record for a client (Manager/Admin only)'
+    )
+    def post(self, request, *args, **kwargs):
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise PermissionDenied('Employee profile not found.')
 
-class ClientSiteListView(generics.ListAPIView):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        project = serializer.save(org=employee.org)
+
+        from audit.services import log_action
+
+        log_action(
+            org=employee.org,
+            actor=employee,
+            action='create_project',
+            entity_type='Project',
+            entity_id=project.id,
+            before={},
+            after={
+                'client_id': str(project.client_id),
+                'name': project.name,
+            },
+        )
+
+        return Response(ProjectSerializer(project).data, status=status.HTTP_201_CREATED)
+
+
+class ClientSiteListView(generics.ListCreateAPIView):
     """
-    List client sites, optionally filtered by client.
+    List client sites and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSiteSerializer
+
+    def get_permissions(self):
+        base_permissions = [IsAuthenticated()]
+        if self.request.method == 'POST':
+            base_permissions.append(IsManagerOrAdmin())
+        return base_permissions
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return ClientSiteCreateUpdateSerializer
+        return ClientSiteSerializer
+
     @extend_schema(
         summary='List client sites',
         description='Retrieve client sites, optionally filtered by client_id'
@@ -185,6 +352,115 @@ class ClientSiteListView(generics.ListAPIView):
             queryset = queryset.filter(client_id=client_id)
 
         return queryset.select_related('client').order_by('name', 'id')
+
+    @extend_schema(
+        summary='Create site',
+        description='Create a site record for a client (Manager/Admin only)'
+    )
+    def post(self, request, *args, **kwargs):
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            raise PermissionDenied('Employee profile not found.')
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        site = serializer.save(org=employee.org)
+
+        from audit.services import log_action
+
+        log_action(
+            org=employee.org,
+            actor=employee,
+            action='create_site',
+            entity_type='ClientSite',
+            entity_id=site.id,
+            before={},
+            after={
+                'client_id': str(site.client_id),
+                'name': site.name,
+                'radius_m': site.radius_m,
+            },
+        )
+
+        return Response(ClientSiteSerializer(site).data, status=status.HTTP_201_CREATED)
+
+
+class ClientSiteDetailView(generics.RetrieveUpdateAPIView):
+    """
+    Retrieve site details and allow updates for managers/admins.
+    """
+    permission_classes = [IsAuthenticated]
+    lookup_field = 'id'
+
+    def get_permissions(self):
+        base_permissions = [IsAuthenticated()]
+        if self.request.method in ['PUT', 'PATCH']:
+            base_permissions.append(IsManagerOrAdmin())
+        return base_permissions
+
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return ClientSiteCreateUpdateSerializer
+        return ClientSiteSerializer
+
+    def get_queryset(self):
+        employee = get_fresh_employee_profile(self.request.user)
+        if not employee:
+            return ClientSite.objects.none()
+        return ClientSite.objects.filter(org=employee.org).select_related('client')
+
+    @extend_schema(
+        summary='Get site detail',
+        description='Retrieve a specific client site in your organization'
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Update site',
+        description='Update a client site record (Manager/Admin only)'
+    )
+    def patch(self, request, *args, **kwargs):
+        site = self.get_object()
+        before = {
+            'client_id': str(site.client_id),
+            'name': site.name,
+            'address': site.address,
+            'lat': str(site.lat) if site.lat is not None else None,
+            'lng': str(site.lng) if site.lng is not None else None,
+            'radius_m': site.radius_m,
+        }
+
+        serializer = self.get_serializer(site, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+
+        employee = get_fresh_employee_profile(request.user)
+        if employee:
+            from audit.services import log_action
+
+            log_action(
+                org=employee.org,
+                actor=employee,
+                action='update_site',
+                entity_type='ClientSite',
+                entity_id=updated.id,
+                before=before,
+                after={
+                    'client_id': str(updated.client_id),
+                    'name': updated.name,
+                    'address': updated.address,
+                    'lat': str(updated.lat) if updated.lat is not None else None,
+                    'lng': str(updated.lng) if updated.lng is not None else None,
+                    'radius_m': updated.radius_m,
+                },
+            )
+
+        return Response(ClientSiteSerializer(updated).data)
+
+    @extend_schema(exclude=True)
+    def put(self, request, *args, **kwargs):
+        return self.patch(request, *args, **kwargs)
 
 
 class ManagerTeamStatusView(generics.GenericAPIView):

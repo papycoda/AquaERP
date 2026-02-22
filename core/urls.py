@@ -14,17 +14,16 @@ urlpatterns = [
     # Context endpoints
     path('assignments/active/', views.ActiveAssignmentListView.as_view(), name='active_assignments'),
     path('clients/', views.ClientListView.as_view(), name='clients_list'),
+    path('clients/<uuid:id>/', views.ClientDetailView.as_view(), name='clients_detail'),
     path('projects/', views.ProjectListView.as_view(), name='projects_list'),
     path('sites/', views.ClientSiteListView.as_view(), name='sites_list'),
+    path('sites/<uuid:id>/', views.ClientSiteDetailView.as_view(), name='sites_detail'),
 
     # Manager endpoints
     path('manager/team/status/', views.ManagerTeamStatusView.as_view(), name='manager_team_status'),
 
     # Attendance endpoints
     path('attendance/', include('attendance.urls')),
-
-    # Worklogs endpoints
-    path('worklogs/', include('worklogs.urls')),
 
     # Timesheets endpoints
     path('timesheets/', include('timesheets.urls')),
@@ -40,4 +39,7 @@ urlpatterns = [
 
     # HR endpoints
     path('hr/', include('hr.urls')),
+
+    # Notifications endpoints
+    path('notifications/', include('notifications.urls')),
 ]

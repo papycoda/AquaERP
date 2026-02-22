@@ -87,6 +87,7 @@ class User(AbstractUser):
     """Custom User model using email as the username."""
     username = None
     email = models.EmailField(unique=True)
+    birth_date = models.DateField(null=True, blank=True)
     objects = UserManager()
 
     USERNAME_FIELD = 'email'
@@ -105,6 +106,11 @@ class EmployeeProfile(AbstractBaseModel):
         EMPLOYEE = 'EMPLOYEE', 'Employee'
         MANAGER = 'MANAGER', 'Manager'
         ADMIN = 'ADMIN', 'Admin'
+
+    class OnboardingStatus(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        IN_PROGRESS = 'IN_PROGRESS', 'In Progress'
+        COMPLETE = 'COMPLETE', 'Complete'
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='employee_profile')
     primary_legal_entity = models.ForeignKey(LegalEntity, on_delete=models.PROTECT, related_name='employees')
@@ -125,6 +131,35 @@ class EmployeeProfile(AbstractBaseModel):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYEE)
     is_it_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+
+    # Onboarding/Exit fields
+    onboarding_status = models.CharField(
+        max_length=20,
+        choices=OnboardingStatus.choices,
+        null=True,
+        blank=True,
+        help_text="Current onboarding status for new hires"
+    )
+    exit_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Date when employee exited/will exit the company"
+    )
+    exit_reason = models.CharField(
+        max_length=50,
+        null=True,
+        blank=True,
+        help_text="Reason for exit (resignation, termination, etc.)"
+    )
+    property_retrieved = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Whether company property was retrieved upon exit"
+    )
+    property_notes = models.TextField(
+        blank=True,
+        help_text="Notes about property retrieval (laptop, badge, etc.)"
+    )
 
     def __str__(self):
         return f"{self.user.get_full_name()} ({self.role})"

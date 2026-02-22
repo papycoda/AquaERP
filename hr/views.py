@@ -14,6 +14,7 @@ from core.permissions import IsOrgAdmin, IsManagerOrAdmin, IsITStaffOrManagerOrA
 from core.serializers import EmployeeProfileSerializer, LegalEntitySerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
+from hr.models import UserProvisioning, WeeklyFlight
 
 from .serializers import (
     HRPeopleSerializer,
@@ -30,6 +31,10 @@ from .serializers import (
     UserProvisioningSerializer,
     CreateUserRequestSerializer,
     ProvisioningApproveSerializer,
+    WeeklyFlightSerializer,
+    WeeklyFlightBulkSerializer,
+    WeeklyFlightBulkResponseSerializer,
+    EmployeeOffboardSerializer,
 )
 
 
@@ -814,6 +819,7 @@ class ProvisioningCreateView(generics.GenericAPIView):
             email=data['email'],
             first_name=data['first_name'],
             last_name=data['last_name'],
+            birth_date=data.get('birth_date'),
             password=random_password
         )
 
@@ -859,6 +865,7 @@ class ProvisioningCreateView(generics.GenericAPIView):
             before={},
             after={
                 'email': user.email,
+                'birth_date': user.birth_date.isoformat() if user.birth_date else None,
                 'role': employee_profile.role,
                 'status': provisioning_status,
                 'created_by_it': is_it
@@ -1008,4 +1015,208 @@ class ProvisioningRejectView(generics.GenericAPIView):
         )
 
         response_serializer = UserProvisioningSerializer(provisioning)
+        return Response(response_serializer.data)
+
+
+class WeeklyFlightListView(generics.ListCreateAPIView):
+    """
+    List and create weekly flight bookings.
+    GET: List flights for a specific week
+    POST: Create a new flight entry (not typically used - use bulk endpoint)
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = WeeklyFlightSerializer
+
+    @extend_schema(
+        summary='List weekly flights',
+        description='Retrieve all flight bookings for a specific week'
+    )
+    def get_queryset(self):
+        """Filter flights by org and week_start."""
+        employee = self.request.user.employee_profile
+        queryset = WeeklyFlight.objects.filter(org=employee.org).select_related(
+            'employee__user'
+        ).order_by('employee__user__first_name', 'employee__user__last_name', 'destination')
+
+        # Filter by week_start
+        week_start = self.request.query_params.get('week_start')
+        if week_start:
+            queryset = queryset.filter(week_start=week_start)
+
+        return queryset
+
+
+class WeeklyFlightDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    Retrieve, update or delete a specific flight booking.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = WeeklyFlightSerializer
+    lookup_field = 'id'
+    queryset = WeeklyFlight.objects.all()
+
+    @extend_schema(
+        summary='Get flight details',
+        description='Retrieve details of a specific flight booking'
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Update flight',
+        description='Update an existing flight booking'
+    )
+    def patch(self, request, *args, **kwargs):
+        return super().patch(request, *args, **kwargs)
+
+    @extend_schema(
+        summary='Delete flight',
+        description='Delete a flight booking'
+    )
+    def delete(self, request, *args, **kwargs):
+        return super().delete(request, *args, **kwargs)
+
+
+class WeeklyFlightBulkView(generics.GenericAPIView):
+    """
+    Bulk save weekly flight bookings for a specific week.
+    Replaces all flights for the week with the provided list.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = WeeklyFlightBulkSerializer
+
+    @extend_schema(
+        summary='Bulk save weekly flights',
+        description='Save all flight bookings for a specific week (replaces existing)',
+        responses={201: WeeklyFlightBulkResponseSerializer}
+    )
+    def post(self, request, *args, **kwargs):
+        """Bulk save flights for a week."""
+        from django.db import transaction
+        from audit.services import log_action
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+        org = request.user.employee_profile.org
+        week_start = data['week_start']
+        flights_data = data['flights']
+
+        try:
+            with transaction.atomic():
+                # Delete existing flights for this week/org
+                deleted_count = WeeklyFlight.objects.filter(
+                    org=org,
+                    week_start=week_start
+                ).delete()[0]
+
+                # Create new flights
+                created_flights = []
+                for flight_data in flights_data:
+                    flight = WeeklyFlight.objects.create(
+                        org=org,
+                        week_start=week_start,
+                        employee=flight_data['employee'],
+                        employee_name=flight_data['employee'].user.get_full_name(),
+                        destination=flight_data['destination'],
+                        cost=flight_data['cost']
+                    )
+                    created_flights.append(flight)
+
+                # Audit log
+                log_action(
+                    org=org,
+                    actor=request.user.employee_profile,
+                    action='bulk_save_weekly_flights',
+                    entity_type='WeeklyFlight',
+                    entity_id=None,
+                    before={'deleted_count': deleted_count},
+                    after={
+                        'week_start': str(week_start),
+                        'created_count': len(created_flights)
+                    }
+                )
+
+        except Exception as e:
+            return Response(
+                {'error': f'Failed to save flights: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        # Return the saved flights
+        response_serializer = WeeklyFlightSerializer(created_flights, many=True)
+        return Response(
+            WeeklyFlightBulkResponseSerializer({
+                'week_start': week_start,
+                'flights': response_serializer.data
+            }).data,
+            status=status.HTTP_201_CREATED
+        )
+
+
+class EmployeeOffboardView(generics.GenericAPIView):
+    """
+    Offboard an employee (HR Admin only).
+    Records exit information and marks employee as inactive.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = EmployeeOffboardSerializer
+
+    @extend_schema(
+        summary='Offboard employee',
+        description='Record employee exit information and mark as inactive'
+    )
+    def post(self, request, id):
+        """Offboard an employee by recording exit details."""
+        from audit.services import log_action
+
+        hr_employee = request.user.employee_profile
+
+        try:
+            person = EmployeeProfile.objects.get(id=id, org=hr_employee.org)
+        except EmployeeProfile.DoesNotExist:
+            return Response(
+                {'error': 'Employee not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+
+        # Store old state for audit
+        old_state = {
+            'is_active': person.is_active,
+            'exit_date': str(person.exit_date) if person.exit_date else None,
+            'exit_reason': person.exit_reason
+        }
+
+        # Update employee profile with exit information
+        person.exit_date = data['exit_date']
+        person.exit_reason = data.get('exit_reason_other') if data.get('exit_reason') == 'OTHER' else data.get('exit_reason')
+        person.property_retrieved = data['property_retrieved']
+        person.property_notes = data.get('property_notes', '')
+        person.is_active = False
+        person.save()
+
+        # Audit log
+        log_action(
+            org=hr_employee.org,
+            actor=hr_employee,
+            action='offboard_employee',
+            entity_type='EmployeeProfile',
+            entity_id=person.id,
+            before=old_state,
+            after={
+                'is_active': False,
+                'exit_date': str(person.exit_date),
+                'exit_reason': person.exit_reason,
+                'property_retrieved': person.property_retrieved
+            }
+        )
+
+        # Return updated employee
+        response_serializer = HRPeopleSerializer(person)
         return Response(response_serializer.data)

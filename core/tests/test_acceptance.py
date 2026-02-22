@@ -208,7 +208,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GPS_MISSING',
+                code='GPS_ISSUE',
                 severity=ExceptionFlag.Severity.MEDIUM,
             ).exists()
         )
@@ -223,7 +223,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GPS_POOR_ACCURACY',
+                code='GPS_ISSUE',
             ).exists()
         )
 
@@ -242,7 +242,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='DEVICE_CHANGED',
+                code='SUSPICIOUS_ACTIVITY',
                 severity=ExceptionFlag.Severity.HIGH,
             ).exists()
         )
@@ -256,7 +256,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='OVERLAPPING_SESSION',
+                code='SESSION_ERROR',
             ).exists()
         )
 
@@ -275,7 +275,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='OUTSIDE_GEOFENCE',
+                code='GEOFENCE_VIOLATION',
                 severity=ExceptionFlag.Severity.HIGH,
             ).exists()
         )
@@ -295,58 +295,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='OUTSIDE_GEOFENCE',
-            ).exists()
-        )
-
-    def test_worklog_exceeding_attendance_creates_soft_flag(self):
-        self.auth_as(self.employee_user)
-        today = date.today()
-        self.create_day_attendance_420(today)
-
-        response = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment_capture.id),
-                'project_id': str(self.project.id),
-                'date': today.isoformat(),
-                'minutes': 480,
-                'note': 'Over cap',
-            },
-            format='json',
-        )
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(
-            ExceptionFlag.objects.filter(
-                org=self.org,
-                employee=self.employee_profile,
-                code='WORKLOG_GT_ATTENDANCE',
-                severity=ExceptionFlag.Severity.MEDIUM,
-            ).exists()
-        )
-
-    def test_worklog_within_attendance_has_no_excess_flag(self):
-        self.auth_as(self.employee_user)
-        today = date.today()
-        self.create_day_attendance_420(today)
-
-        response = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment_capture.id),
-                'project_id': str(self.project.id),
-                'date': today.isoformat(),
-                'minutes': 360,
-                'note': 'Within cap',
-            },
-            format='json',
-        )
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertFalse(
-            ExceptionFlag.objects.filter(
-                org=self.org,
-                employee=self.employee_profile,
-                code='WORKLOG_GT_ATTENDANCE',
+                code='GEOFENCE_VIOLATION',
             ).exists()
         )
 
@@ -354,24 +303,13 @@ class AcceptanceTests(APITestCase):
         self.auth_as(self.employee_user)
         week_start = get_week_start(date.today())
         self.create_day_attendance_420(week_start)
-        self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment_capture.id),
-                'project_id': str(self.project.id),
-                'date': week_start.isoformat(),
-                'minutes': 300,
-            },
-            format='json',
-        )
 
         response = self.client.get('/api/timesheets/current/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['total_attendance_minutes'], 420)
-        self.assertEqual(response.data['total_worklog_minutes'], 300)
         self.assertEqual(response.data['extra_minutes'], response.data['total_attendance_minutes'] - response.data['expected_minutes'])
 
-    def test_submit_timesheet_locks_attendance_and_worklog(self):
+    def test_submit_timesheet_locks_attendance(self):
         self.auth_as(self.employee_user)
         current = self.client.get('/api/timesheets/current/')
         timesheet_id = current.data['id']
@@ -382,18 +320,6 @@ class AcceptanceTests(APITestCase):
 
         att = self.client.post('/api/attendance/events/', self.attendance_payload(event_type='IN'), format='json')
         self.assertEqual(att.status_code, status.HTTP_400_BAD_REQUEST)
-
-        wl = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment_capture.id),
-                'project_id': str(self.project.id),
-                'date': date.today().isoformat(),
-                'minutes': 60,
-            },
-            format='json',
-        )
-        self.assertEqual(wl.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_manager_approves_timesheet_and_audits(self):
         self.auth_as(self.employee_user)
@@ -431,17 +357,8 @@ class AcceptanceTests(APITestCase):
         self.assertEqual(reject.data['rejection_reason'], 'Fix missing clock-out')
 
         self.auth_as(self.employee_user)
-        wl = self.client.post(
-            '/api/worklogs/',
-            {
-                'assignment_id': str(self.assignment_capture.id),
-                'project_id': str(self.project.id),
-                'date': date.today().isoformat(),
-                'minutes': 30,
-            },
-            format='json',
-        )
-        self.assertEqual(wl.status_code, status.HTTP_201_CREATED)
+        att = self.client.post('/api/attendance/events/', self.attendance_payload(event_type='IN'), format='json')
+        self.assertEqual(att.status_code, status.HTTP_201_CREATED)
 
     def test_bulk_approve_only_clean_submitted_timesheets(self):
         _, employee_f, _ = self.create_employee('employeef@example.com', 'EmployeeF', self.manager_profile, self.sub_c)
@@ -466,7 +383,7 @@ class AcceptanceTests(APITestCase):
             employee=self.employee_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.MEDIUM,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event.id,
             status=ExceptionFlag.Status.OPEN,
@@ -517,7 +434,7 @@ class AcceptanceTests(APITestCase):
             employee=self.employee_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.MEDIUM,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event_e.id,
             status=ExceptionFlag.Status.OPEN,
@@ -527,7 +444,7 @@ class AcceptanceTests(APITestCase):
             employee=employee_x,
             manager=manager_z,
             severity=ExceptionFlag.Severity.MEDIUM,
-            code='GPS_MISSING',
+            code='GPS_ISSUE',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event_x.id,
             status=ExceptionFlag.Status.OPEN,
@@ -554,7 +471,7 @@ class AcceptanceTests(APITestCase):
             employee=self.employee_profile,
             manager=self.manager_profile,
             severity=ExceptionFlag.Severity.HIGH,
-            code='OVERLAPPING_SESSION',
+            code='SESSION_ERROR',
             entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
             entity_id=event.id,
             status=ExceptionFlag.Status.OPEN,

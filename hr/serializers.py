@@ -2,6 +2,7 @@
 from rest_framework import serializers
 from decimal import Decimal
 from django.db.models import Sum, Q
+from django.utils import timezone
 from core.models import EmployeeProfile
 from core.serializers import EmployeeProfileSerializer, UserSerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
@@ -30,7 +31,8 @@ class HRPeopleSerializer(serializers.ModelSerializer):
             'id', 'user', 'user_id', 'first_name', 'last_name', 'email', 'full_name',
             'employee_id', 'department', 'department_name', 'primary_legal_entity',
             'legal_entity_name', 'manager', 'manager_id', 'manager_name', 'role',
-            'is_active', 'status', 'avatar_url', 'created_at', 'updated_at'
+            'is_active', 'status', 'avatar_url', 'onboarding_status', 'exit_date',
+            'exit_reason', 'property_retrieved', 'property_notes', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -187,8 +189,7 @@ class HRAssignmentSerializer(AssignmentSerializer):
 
     class Meta(AssignmentSerializer.Meta):
         fields = AssignmentSerializer.Meta.fields + [
-            'employee_email', 'legal_entity_name', 'duration_days', 'status',
-            'work_area', 'check_in_lat', 'check_in_lng', 'check_in_time'
+            'employee_email', 'legal_entity_name', 'duration_days', 'status'
         ]
 
     def get_duration_days(self, obj):
@@ -230,8 +231,83 @@ class HRAssignmentCreateSerializer(serializers.ModelSerializer):
         fields = [
             'employee', 'legal_entity', 'client', 'project', 'site',
             'policy', 'start_date', 'end_date', 'is_active',
-            'work_area'  # Add work_area for bulk creation
+            'work_area'
         ]
+
+    def validate(self, attrs):
+        """Validate assignment data including org membership, date range and overlap checks."""
+        request = self.context.get('request')
+        if request:
+            org = request.user.employee_profile.org
+
+            # Validate all foreign key objects belong to the same org
+            employee = attrs.get('employee')
+            if employee and employee.org != org:
+                raise serializers.ValidationError({
+                    'employee': 'Employee does not belong to your organization.'
+                })
+
+            legal_entity = attrs.get('legal_entity')
+            if legal_entity and legal_entity.org != org:
+                raise serializers.ValidationError({
+                    'legal_entity': 'Legal entity does not belong to your organization.'
+                })
+
+            client = attrs.get('client')
+            if client and client.org != org:
+                raise serializers.ValidationError({
+                    'client': 'Client does not belong to your organization.'
+                })
+
+            project = attrs.get('project')
+            if project and project.org != org:
+                raise serializers.ValidationError({
+                    'project': 'Project does not belong to your organization.'
+                })
+
+            site = attrs.get('site')
+            if site:
+                # Site validation: if project is provided, site must belong to the same client
+                project_obj = attrs.get('project')
+                if project_obj and site.client != project_obj.client:
+                    raise serializers.ValidationError({
+                        'site': 'Site does not belong to the same client as the project.'
+                    })
+
+        start_date = attrs.get('start_date')
+        end_date = attrs.get('end_date')
+
+        # Validate end_date >= start_date
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError({
+                'non_field_errors': ['End date cannot be before start date.']
+            })
+
+        # Validate overlap if dates are present
+        if start_date and end_date:
+            employee = attrs.get('employee')
+            policy = attrs.get('policy')
+
+            from hr.validators import validate_assignment_overlap
+
+            conflicts = validate_assignment_overlap(
+                employee=employee,
+                start_date=start_date,
+                end_date=end_date,
+                policy=policy
+            )
+
+            if conflicts:
+                conflict_details = [
+                    f"Conflict with assignment to {c.project.name} "
+                    f"({c.start_date} to {c.end_date})"
+                    for c in conflicts
+                ]
+                raise serializers.ValidationError({
+                    'non_field_errors': conflict_details
+                })
+
+        return attrs
 
     def validate(self, attrs):
         """Validate assignment data including date range and overlap checks."""
@@ -282,7 +358,7 @@ class HRAssignmentUpdateSerializer(HRAssignmentCreateSerializer):
     """Serializer for updating existing assignments.
 
     employee, legal_entity, client, project are read-only.
-    Only policy, start_date, end_date, is_active, and site are editable.
+    Only policy, start_date, end_date, is_active, site, and work_area are editable.
     """
 
     class Meta(HRAssignmentCreateSerializer.Meta):
@@ -290,6 +366,20 @@ class HRAssignmentUpdateSerializer(HRAssignmentCreateSerializer):
 
     def validate(self, attrs):
         """Validate assignment update including overlap checks (excluding self)."""
+        request = self.context.get('request')
+        if request:
+            org = request.user.employee_profile.org
+
+            # Validate site belongs to the same org and client as the project
+            site = attrs.get('site')
+            if site:
+                # Use instance's project if site is being updated but project isn't
+                project_obj = self.instance.project
+                if site.client != project_obj.client:
+                    raise serializers.ValidationError({
+                        'site': 'Site does not belong to the same client as the project.'
+                    })
+
         start_date = attrs.get('start_date')
         end_date = attrs.get('end_date')
 
@@ -401,3 +491,204 @@ class HRAssignmentBulkResponseSerializer(serializers.Serializer):
         required=False,
         allow_empty=True
     )
+
+
+# User Provisioning serializers
+from hr.models import UserProvisioning
+from django.contrib.auth import get_user_model
+
+
+class UserProvisioningSerializer(serializers.ModelSerializer):
+    """Serializer for UserProvisioning model."""
+    requested_by_name = serializers.CharField(source='requested_by.user.get_full_name', read_only=True)
+    employee_name = serializers.CharField(source='employee_profile.user.get_full_name', read_only=True)
+    employee_email = serializers.CharField(source='employee_profile.user.email', read_only=True)
+    approved_by_name = serializers.CharField(source='approved_by.user.get_full_name', read_only=True, allow_null=True)
+
+    class Meta:
+        model = UserProvisioning
+        fields = [
+            'id', 'status', 'requested_by', 'requested_by_name',
+            'employee_profile', 'employee_name', 'employee_email',
+            'approved_by', 'approved_by_name', 'notes', 'approved_at',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'approved_by', 'approved_at', 'created_at', 'updated_at']
+
+
+class CreateUserRequestSerializer(serializers.Serializer):
+    """Serializer for creating user provisioning requests."""
+    email = serializers.EmailField(required=True, help_text="User's email address")
+    first_name = serializers.CharField(required=True, max_length=150)
+    last_name = serializers.CharField(required=True, max_length=150)
+    birth_date = serializers.DateField(required=False, allow_null=True)
+    department_id = serializers.UUIDField(required=False, allow_null=True)
+    legal_entity_id = serializers.UUIDField(required=True)
+    role = serializers.ChoiceField(
+        choices=EmployeeProfile.Role.choices,
+        default=EmployeeProfile.Role.EMPLOYEE
+    )
+    is_it_staff = serializers.BooleanField(default=False)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate_email(self, value):
+        """Validate email is not already in use."""
+        User = get_user_model()
+        if User.objects.filter(email=value.lower()).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value.lower()
+
+    def validate_legal_entity_id(self, value):
+        """Validate legal_entity belongs to the org."""
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError("Request context not available")
+
+        from core.models import LegalEntity
+        org = request.user.employee_profile.org
+
+        if not LegalEntity.objects.filter(id=value, org=org).exists():
+            raise serializers.ValidationError("Legal entity not found in your organization.")
+
+        return value
+
+    def validate_department_id(self, value):
+        """Validate department belongs to the org if provided."""
+        if value is None:
+            return value
+
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError("Request context not available")
+
+        from core.models import Department
+        org = request.user.employee_profile.org
+
+        if not Department.objects.filter(id=value, legal_entity__org=org).exists():
+            raise serializers.ValidationError("Department not found in your organization.")
+
+        return value
+
+    def validate_birth_date(self, value):
+        """Validate birth date is not in the future."""
+        if value is not None and value > timezone.localdate():
+            raise serializers.ValidationError('Birth date cannot be in the future.')
+        return value
+
+
+class ProvisioningApproveSerializer(serializers.Serializer):
+    """Serializer for approving a provisioning request."""
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+# Weekly Flight serializers
+from hr.models import WeeklyFlight
+
+
+class WeeklyFlightSerializer(serializers.ModelSerializer):
+    """Serializer for WeeklyFlight model."""
+    employee_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = WeeklyFlight
+        fields = [
+            'id', 'week_start', 'employee', 'employee_name',
+            'destination', 'cost', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class WeeklyFlightCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a weekly flight entry."""
+
+    class Meta:
+        model = WeeklyFlight
+        fields = ['employee', 'destination', 'cost']
+
+    def validate(self, attrs):
+        """Validate flight data."""
+        request = self.context.get('request')
+        if not request:
+            raise serializers.ValidationError("Request context not available")
+
+        org = request.user.employee_profile.org
+
+        # Validate employee belongs to org
+        employee = attrs.get('employee')
+        if employee and employee.org != org:
+            raise serializers.ValidationError({
+                'employee': 'Employee does not belong to your organization.'
+            })
+
+        return attrs
+
+
+class WeeklyFlightBulkSerializer(serializers.Serializer):
+    """Serializer for bulk saving weekly flights."""
+    week_start = serializers.DateField(help_text="Start date of the week (Monday)")
+    flights = WeeklyFlightCreateSerializer(many=True)
+
+    def validate_week_start(self, value):
+        """Validate week_start is a Monday."""
+        from datetime import date
+        weekday = value.weekday()
+        if weekday != 0:
+            raise serializers.ValidationError(
+                f"week_start must be a Monday (got weekday {weekday}, 0=Monday)"
+            )
+        return value
+
+
+class WeeklyFlightBulkResponseSerializer(serializers.Serializer):
+    """Serializer for bulk flight save response."""
+    week_start = serializers.DateField()
+    flights = WeeklyFlightSerializer(many=True)
+
+
+# Offboard serializer
+class EmployeeOffboardSerializer(serializers.Serializer):
+    """Serializer for offboarding an employee."""
+    exit_date = serializers.DateField(required=True, help_text="Date when employee exited")
+    exit_reason = serializers.ChoiceField(
+        choices=[
+            'RESIGNATION',
+            'TERMINATION',
+            'CONTRACT_END',
+            'RETIREMENT',
+            'REDUNDANCY',
+            'DEATH',
+            'OTHER'
+        ],
+        required=True
+    )
+    exit_reason_other = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=500,
+        help_text="Required when exit_reason is OTHER"
+    )
+    property_retrieved = serializers.BooleanField(
+        required=True,
+        help_text="Whether company property was retrieved"
+    )
+    property_notes = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=1000,
+        help_text="Notes about property retrieval (laptop, badge, etc.)"
+    )
+
+    def validate(self, attrs):
+        """Validate offboard data."""
+        if attrs.get('exit_reason') == 'OTHER' and not attrs.get('exit_reason_other', '').strip():
+            raise serializers.ValidationError({
+                'exit_reason_other': 'Please explain the exit reason when OTHER is selected.'
+            })
+
+        # Validate exit_date is not in the future
+        if attrs['exit_date'] > timezone.localdate():
+            raise serializers.ValidationError({
+                'exit_date': 'Exit date cannot be in the future.'
+            })
+
+        return attrs

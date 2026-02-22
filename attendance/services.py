@@ -9,17 +9,11 @@ from exceptions.services import create_exception
 
 
 # Exception codes
-GPS_MISSING = 'GPS_MISSING'
-GPS_POOR_ACCURACY = 'GPS_POOR_ACCURACY'
-DEVICE_CHANGED = 'DEVICE_CHANGED'
-OVERLAPPING_SESSION = 'OVERLAPPING_SESSION'
-OUTSIDE_GEOFENCE = 'OUTSIDE_GEOFENCE'
-OFFLINE_CLOCK = 'OFFLINE_CLOCK'
-BURST_EVENTS = 'BURST_EVENTS'
+GPS_ISSUE = 'GPS_ISSUE'
+SUSPICIOUS_ACTIVITY = 'SUSPICIOUS_ACTIVITY'
+SESSION_ERROR = 'SESSION_ERROR'
+GEOFENCE_VIOLATION = 'GEOFENCE_VIOLATION'
 MISSING_CLOCK_OUT = 'MISSING_CLOCK_OUT'
-OUT_WITHOUT_IN = 'OUT_WITHOUT_IN'
-BREAK_OVERLAP = 'BREAK_OVERLAP'
-BREAK_END_WITHOUT_START = 'BREAK_END_WITHOUT_START'
 
 LAGOS_TZ = ZoneInfo('Africa/Lagos')
 DAY_AUTO_END_HOUR = 18
@@ -108,34 +102,6 @@ def detect_open_session(employee):
     return open_session
 
 
-def detect_active_break(employee, open_session):
-    """
-    Detect if there is an active break in the current open session.
-    Returns the BREAK_START AttendanceEvent if active, else None.
-    """
-    if not open_session:
-        return None
-
-    break_start_event = None
-    events = AttendanceEvent.objects.filter(
-        employee=employee,
-        server_ts__gte=open_session.server_ts
-    ).order_by('server_ts', 'id')
-
-    for event in events:
-        if event.type == AttendanceEvent.Type.BREAK_START:
-            if break_start_event is None:
-                break_start_event = event
-        elif event.type == AttendanceEvent.Type.BREAK_END:
-            if break_start_event is not None:
-                break_start_event = None
-        elif event.type == AttendanceEvent.Type.OUT:
-            break_start_event = None
-            break
-
-    return break_start_event
-
-
 def detect_device_change(employee, new_device_id):
     """
     Detect if employee is using a different device.
@@ -205,7 +171,6 @@ def create_attendance_event(employee, assignment, event_type, client_ts, lat, ln
 
     # 2. Snapshot deterministic state before creating the incoming event
     open_session = detect_open_session(employee)
-    active_break = detect_active_break(employee, open_session)
     device_changed = detect_device_change(employee, device_id)
     is_offline, is_burst = detect_offline_burst(employee, client_ts, server_ts)
 
@@ -242,49 +207,42 @@ def create_attendance_event(employee, assignment, event_type, client_ts, lat, ln
     # 4. Deterministic session/break state machine checks for the incoming event
     if event_type == AttendanceEvent.Type.IN and open_session:
         add_flag(
-            OVERLAPPING_SESSION,
+            SESSION_ERROR,
             ExceptionFlag.Severity.HIGH,
             f"IN received while session from {open_session.server_ts} is still open."
         )
 
     if event_type == AttendanceEvent.Type.OUT and not open_session:
         add_flag(
-            OUT_WITHOUT_IN,
-            ExceptionFlag.Severity.MEDIUM,
+            SESSION_ERROR,
+            ExceptionFlag.Severity.HIGH,
             "OUT received without an open IN session."
         )
 
-    if open_session and event_type == AttendanceEvent.Type.BREAK_START and active_break:
-        add_flag(
-            BREAK_OVERLAP,
-            ExceptionFlag.Severity.LOW,
-            f"BREAK_START received while break from {active_break.server_ts} is active."
-        )
-
-    if open_session and event_type == AttendanceEvent.Type.BREAK_END and not active_break:
-        add_flag(
-            BREAK_END_WITHOUT_START,
-            ExceptionFlag.Severity.LOW,
-            "BREAK_END received without an active break."
-        )
-
     # 5. Existing signal checks (device, GPS, geofence, offline, burst)
+    suspicious_signals = []
     if device_changed:
+        suspicious_signals.append('device changed')
+    if is_offline:
+        suspicious_signals.append('offline clock')
+    if is_burst:
+        suspicious_signals.append('burst events')
+    if suspicious_signals:
         add_flag(
-            DEVICE_CHANGED,
+            SUSPICIOUS_ACTIVITY,
             ExceptionFlag.Severity.HIGH,
-            "Device changed from previous attendance events."
+            f"Suspicious attendance signals detected: {', '.join(suspicious_signals)}."
         )
 
     if lat is None or lng is None:
         add_flag(
-            GPS_MISSING,
+            GPS_ISSUE,
             ExceptionFlag.Severity.MEDIUM,
             "GPS coordinates missing."
         )
     elif accuracy_m and accuracy_m > 100:
         add_flag(
-            GPS_POOR_ACCURACY,
+            GPS_ISSUE,
             ExceptionFlag.Severity.MEDIUM,
             f"GPS accuracy is {accuracy_m}m (threshold: 100m)."
         )
@@ -298,24 +256,10 @@ def create_attendance_event(employee, assignment, event_type, client_ts, lat, ln
             distance = geofence_distance_m(site_lat, site_lng, float(lat), float(lng))
             if distance is not None and distance > radius_m:
                 add_flag(
-                    OUTSIDE_GEOFENCE,
+                    GEOFENCE_VIOLATION,
                     ExceptionFlag.Severity.HIGH,
                     f"Employee is {distance:.0f}m outside site geofence (radius: {radius_m}m)."
                 )
-
-    if is_offline:
-        add_flag(
-            OFFLINE_CLOCK,
-            ExceptionFlag.Severity.MEDIUM,
-            "Client timestamp is > 6 hours behind server."
-        )
-
-    if is_burst:
-        add_flag(
-            BURST_EVENTS,
-            ExceptionFlag.Severity.MEDIUM,
-            "8+ attendance events within 2 minutes."
-        )
 
     if status != event.status:
         event.status = status
@@ -364,23 +308,23 @@ def compute_daily_attendance(employee, date):
                 open_session_event = event
                 break_start = None
             else:
-                mark_flag(OVERLAPPING_SESSION)
+                mark_flag(SESSION_ERROR)
                 _ensure_open_attendance_exception(
                     org=employee.org,
                     employee=employee,
-                    code=OVERLAPPING_SESSION,
+                    code=SESSION_ERROR,
                     severity=ExceptionFlag.Severity.HIGH,
                     entity_id=event.id,
                     note=f"Overlapping IN ignored for computation. Active session started at {open_session_start}."
                 )
         elif event.type == AttendanceEvent.Type.OUT:
             if open_session_start is None:
-                mark_flag(OUT_WITHOUT_IN)
+                mark_flag(SESSION_ERROR)
                 _ensure_open_attendance_exception(
                     org=employee.org,
                     employee=employee,
-                    code=OUT_WITHOUT_IN,
-                    severity=ExceptionFlag.Severity.MEDIUM,
+                    code=SESSION_ERROR,
+                    severity=ExceptionFlag.Severity.HIGH,
                     entity_id=event.id,
                     note="OUT without an open IN session. Ignored for computation."
                 )
@@ -394,32 +338,12 @@ def compute_daily_attendance(employee, date):
             if open_session_start is not None:
                 if break_start is None:
                     break_start = event.server_ts
-                else:
-                    mark_flag(BREAK_OVERLAP)
-                    _ensure_open_attendance_exception(
-                        org=employee.org,
-                        employee=employee,
-                        code=BREAK_OVERLAP,
-                        severity=ExceptionFlag.Severity.LOW,
-                        entity_id=event.id,
-                        note="BREAK_START received while another break is active."
-                    )
         elif event.type == AttendanceEvent.Type.BREAK_END:
             if open_session_start is not None:
                 if break_start is not None:
                     if event.server_ts > break_start:
                         minutes_break += int((event.server_ts - break_start).total_seconds() // 60)
                     break_start = None
-                else:
-                    mark_flag(BREAK_END_WITHOUT_START)
-                    _ensure_open_attendance_exception(
-                        org=employee.org,
-                        employee=employee,
-                        code=BREAK_END_WITHOUT_START,
-                        severity=ExceptionFlag.Severity.LOW,
-                        entity_id=event.id,
-                        note="BREAK_END received without an active break."
-                    )
 
     # End-of-day cap for open sessions (missing OUT)
     if open_session_start is not None and open_session_event is not None:

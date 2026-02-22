@@ -6,7 +6,10 @@ from datetime import timedelta
 from django.utils import timezone
 from .models import AttendanceEvent
 from .serializers import AttendanceEventSerializer, AttendanceEventCreateSerializer, AttendanceDaySerializer
-from .services import create_attendance_event, compute_daily_attendance
+from .services import (
+    create_attendance_event,
+    compute_daily_attendance,
+)
 from core.models import Assignment
 from timesheets.services import is_week_locked_for_employee
 
@@ -27,6 +30,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
 
         employee = request.user.employee_profile
+        event_type = serializer.validated_data['type']
 
         # Block edits when the employee's week is locked by submitted/approved timesheet.
         event_date = timezone.localdate()
@@ -53,7 +57,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
             event, flags = create_attendance_event(
                 employee=employee,
                 assignment=assignment,
-                event_type=serializer.validated_data['type'],
+                event_type=event_type,
                 client_ts=serializer.validated_data.get('client_ts'),
                 lat=serializer.validated_data.get('lat'),
                 lng=serializer.validated_data.get('lng'),
@@ -74,7 +78,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
         return Response({
             'event': event_serializer.data,
             'flags_created': len(flags),
-            'flag_ids': [str(f.id) for f in flags]
+            'flag_ids': [str(f.id) for f in flags],
         }, status=status.HTTP_201_CREATED)
 
 

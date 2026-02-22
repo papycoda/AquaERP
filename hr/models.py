@@ -4,6 +4,35 @@ import uuid
 from core.models import EmployeeProfile, Org
 
 
+class WeeklyFlight(models.Model):
+    """
+    Weekly flight bookings for employees.
+    Tracks flight costs by employee for weekly HR reporting.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    org = models.ForeignKey(Org, on_delete=models.CASCADE, related_name='weekly_flights')
+    week_start = models.DateField(help_text="Start date of the week (Monday)")
+    employee = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.CASCADE,
+        related_name='weekly_flights'
+    )
+    employee_name = models.CharField(max_length=255, help_text="Cached employee name for reporting")
+    destination = models.CharField(max_length=255, help_text="Flight destination")
+    cost = models.DecimalField(max_digits=10, decimal_places=2, help_text="Flight cost in Naira")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'weekly_flights'
+        unique_together = [['org', 'week_start', 'employee', 'destination']]
+        verbose_name = 'Weekly Flight'
+        verbose_name_plural = 'Weekly Flights'
+
+    def __str__(self):
+        return f"{self.employee_name} - {self.destination} ({self.week_start})"
+
+
 class UserProvisioning(models.Model):
     """
     User provisioning request for HR/IT collaborative user creation.
