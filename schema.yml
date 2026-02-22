@@ -1,0 +1,3697 @@
+openapi: 3.0.3
+info:
+  title: AquaERP Workforce Operations API
+  version: 1.0.0
+paths:
+  /api/assignments/active/:
+    get:
+      operationId: assignments_active_list
+      description: List active assignments for current employee.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - assignments
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAssignmentDetailList'
+          description: ''
+  /api/attendance/day/:
+    get:
+      operationId: attendance_day_retrieve
+      description: Retrieve attendance summary for a specific date
+      summary: Get daily attendance
+      tags:
+      - attendance
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/attendance/events/:
+    post:
+      operationId: attendance_events_create
+      description: Clock in/out or record break start/end
+      summary: Create attendance event
+      tags:
+      - attendance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceEventCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttendanceEventCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttendanceEventCreateRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceEventCreate'
+          description: ''
+  /api/attendance/week/:
+    get:
+      operationId: attendance_week_retrieve
+      description: Retrieve attendance summary for a week
+      summary: Get weekly attendance
+      tags:
+      - attendance
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: Authenticate with email and password, returns auth token
+      summary: User login
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Delete the current auth token
+      summary: User logout
+      tags:
+      - auth
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      description: Retrieve current authenticated user details
+      summary: Get current user
+      tags:
+      - auth
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+          description: ''
+  /api/clients/:
+    get:
+      operationId: clients_list
+      description: List all clients for the org.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - clients
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedClientList'
+          description: ''
+  /api/exceptions/:
+    get:
+      operationId: exceptions_list
+      description: List exceptions (own or team's if manager).
+      tags:
+      - exceptions
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExceptionFlag'
+          description: ''
+  /api/exceptions/{id}/:
+    get:
+      operationId: exceptions_retrieve
+      description: Retrieve specific exception by ID
+      summary: Get exception details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - exceptions
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionFlag'
+          description: ''
+  /api/exceptions/{id}/resolve/:
+    post:
+      operationId: exceptions_resolve_create
+      description: Resolve an open exception (manager only)
+      summary: Resolve exception
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - exceptions
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/holidays/:
+    get:
+      operationId: holidays_list
+      description: List holidays for the org.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - holidays
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHolidayList'
+          description: ''
+  /api/holidays/{id}/:
+    get:
+      operationId: holidays_retrieve
+      description: Retrieve specific holiday by ID
+      summary: Get holiday details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - holidays
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidayOverride'
+          description: ''
+    patch:
+      operationId: holidays_partial_update
+      description: Update an existing holiday (admin only)
+      summary: Update holiday
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - holidays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedHolidayOverrideRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedHolidayOverrideRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedHolidayOverrideRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidayOverride'
+          description: ''
+    delete:
+      operationId: holidays_destroy
+      description: Delete a holiday (admin only)
+      summary: Delete holiday
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - holidays
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/holidays/impact/:
+    get:
+      operationId: holidays_impact_retrieve
+      description: Return high-level impact metrics for attendance, worklogs and leave
+        in a date range
+      summary: Analyze holiday impact
+      tags:
+      - holidays
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidayImpactQuery'
+          description: ''
+  /api/holidays/import/:
+    post:
+      operationId: holidays_import_create
+      description: Import public holidays by year/country into org or legal-entity
+        scope (admin only)
+      summary: Import regional holiday calendar
+      tags:
+      - holidays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HolidayImportRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HolidayImportRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HolidayImportRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidayImport'
+          description: ''
+  /api/holidays/override/:
+    post:
+      operationId: holidays_override_create
+      description: Create or upsert a manual holiday (admin only)
+      summary: Create/override holiday
+      tags:
+      - holidays
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HolidayOverrideRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HolidayOverrideRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HolidayOverrideRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HolidayOverride'
+          description: ''
+  /api/hr/assignments/:
+    get:
+      operationId: hr_assignments_list
+      description: |-
+        List and create assignments (HR/Manager only).
+        GET: List assignments with filters
+        POST: Create a new assignment
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHRAssignmentList'
+          description: ''
+    post:
+      operationId: hr_assignments_create
+      description: Create a new assignment (HR/Manager only)
+      summary: Create assignment
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentCreateRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRAssignmentCreate'
+          description: ''
+  /api/hr/assignments/{id}/:
+    get:
+      operationId: hr_assignments_retrieve
+      description: Retrieve details of a specific assignment
+      summary: Get assignment details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRAssignment'
+          description: ''
+    put:
+      operationId: hr_assignments_update
+      description: Retrieve, update or delete a specific assignment (HR Admin only).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentUpdateRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRAssignmentUpdate'
+          description: ''
+    patch:
+      operationId: hr_assignments_partial_update
+      description: Update an existing assignment (HR Admin only)
+      summary: Update assignment
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedHRAssignmentUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedHRAssignmentUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedHRAssignmentUpdateRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRAssignmentUpdate'
+          description: ''
+    delete:
+      operationId: hr_assignments_destroy
+      description: Delete an assignment (HR Admin only)
+      summary: Delete assignment
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/hr/assignments/{id}/end/:
+    post:
+      operationId: hr_assignments_end_create
+      description: End an active assignment by setting is_active=False (HR Admin only)
+      summary: End assignment
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HREndAssignmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HREndAssignmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HREndAssignmentRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HREndAssignment'
+          description: ''
+  /api/hr/assignments/bulk/:
+    post:
+      operationId: hr_assignments_bulk_create
+      description: Create the same assignment for multiple employees (HR Admin only)
+      summary: Bulk create assignments
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentBulkCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentBulkCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRAssignmentBulkCreateRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRAssignmentBulkResponse'
+          description: ''
+  /api/hr/leave/balances/:
+    get:
+      operationId: hr_leave_balances_list
+      description: List all leave balances in the organization (HR only).
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHRLeaveBalanceList'
+          description: ''
+  /api/hr/leave/balances/{id}/:
+    get:
+      operationId: hr_leave_balances_retrieve
+      description: Retrieve detailed leave balance with computed used/pending/available
+      summary: Get leave balance details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveBalance'
+          description: ''
+  /api/hr/leave/balances/{id}/adjust/:
+    post:
+      operationId: hr_leave_balances_adjust_create
+      description: Adjust an employee leave balance (add or subtract days) - HR Admin
+        only
+      summary: Adjust leave balance
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRLeaveBalanceAdjustRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRLeaveBalanceAdjustRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRLeaveBalanceAdjustRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveBalanceAdjust'
+          description: ''
+  /api/hr/leave/requests/:
+    get:
+      operationId: hr_leave_requests_list
+      description: List all leave requests in the organization (HR view).
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedLeaveRequestList'
+          description: ''
+  /api/hr/leave/types/:
+    get:
+      operationId: hr_leave_types_list
+      description: List all leave types for the org (HR view with additional fields).
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HRLeaveType'
+          description: ''
+  /api/hr/leave/types/{id}/:
+    get:
+      operationId: hr_leave_types_retrieve
+      description: Retrieve details of a specific leave type
+      summary: Get leave type details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveType'
+          description: ''
+    put:
+      operationId: hr_leave_types_update
+      description: Retrieve, update or delete a leave type (HR Admin only).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveType'
+          description: ''
+    patch:
+      operationId: hr_leave_types_partial_update
+      description: Update an existing leave type (HR Admin only)
+      summary: Update leave type
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedHRLeaveTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedHRLeaveTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedHRLeaveTypeRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveType'
+          description: ''
+    delete:
+      operationId: hr_leave_types_destroy
+      description: Delete a leave type (HR Admin only)
+      summary: Delete leave type
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/hr/leave/types/create/:
+    post:
+      operationId: hr_leave_types_create_create
+      description: Create a new leave type for the organization (HR Admin only)
+      summary: Create leave type
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/HRLeaveTypeRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HRLeaveType'
+          description: ''
+  /api/hr/legal-entities/:
+    get:
+      operationId: hr_legal_entities_list
+      description: List legal entities in the organization (HR/Manager).
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LegalEntity'
+          description: ''
+  /api/hr/people/:
+    get:
+      operationId: hr_people_list
+      description: |-
+        List all people in the organization (HR/Manager only).
+        Supports search by name, email, department, and role filtering.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHRPeopleList'
+          description: ''
+  /api/hr/people/{id}/:
+    get:
+      operationId: hr_people_retrieve
+      description: Retrieve detailed information about a specific employee
+      summary: Get person details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+    put:
+      operationId: hr_people_update
+      description: Retrieve or update a specific person's profile (HR only).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: hr_people_partial_update
+      description: Update an employee profile (HR Admin only)
+      summary: Update person profile
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/hr/provisioning/{id}/approve/:
+    post:
+      operationId: hr_provisioning_approve_create
+      description: Approve a pending user provisioning request
+      summary: Approve provisioning request
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProvisioningApprove'
+          description: ''
+  /api/hr/provisioning/{id}/reject/:
+    post:
+      operationId: hr_provisioning_reject_create
+      description: Reject a pending user provisioning request
+      summary: Reject provisioning request
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProvisioningApproveRequest'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProvisioningApprove'
+          description: ''
+  /api/hr/provisioning/create/:
+    post:
+      operationId: hr_provisioning_create_create
+      description: Create a new user (HR creates active, IT creates pending approval)
+      summary: Create user provisioning request
+      tags:
+      - hr
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequestRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProvisioning'
+          description: ''
+  /api/hr/provisioning/pending/:
+    get:
+      operationId: hr_provisioning_pending_list
+      description: List pending provisioning requests for HR approval.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedUserProvisioningList'
+          description: ''
+  /api/hr/staff-directory/:
+    get:
+      operationId: hr_staff_directory_list
+      description: |-
+        Cross-organization staff directory for HR Admins.
+        Shows employees across all legal entities within the organization.
+        Similar to HRPeopleListView but restricted to HR Admins only.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedHRPeopleList'
+          description: ''
+  /api/hr/staff-directory/{id}/:
+    get:
+      operationId: hr_staff_directory_retrieve
+      description: Get detailed staff directory entry
+      summary: Get staff directory entry
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+    put:
+      operationId: hr_staff_directory_update
+      description: Staff directory detail view with editing (HR Admin only).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: hr_staff_directory_partial_update
+      description: Update employee profile (HR Admin only)
+      summary: Update staff directory entry
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - hr
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/leave/balances/:
+    get:
+      operationId: leave_balances_list
+      description: List leave balances for current employee.
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveBalance'
+          description: ''
+  /api/leave/requests/:
+    get:
+      operationId: leave_requests_list
+      description: List leave requests (own or team's if manager).
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveRequest'
+          description: ''
+  /api/leave/requests/{id}/:
+    get:
+      operationId: leave_requests_retrieve
+      description: Retrieve specific leave request by ID
+      summary: Get leave request details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveRequest'
+          description: ''
+  /api/leave/requests/{id}/approve/:
+    post:
+      operationId: leave_requests_approve_create
+      description: Approve a pending leave request (manager only)
+      summary: Approve leave request
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/leave/requests/{id}/reject/:
+    post:
+      operationId: leave_requests_reject_create
+      description: Reject a pending leave request (manager only)
+      summary: Reject leave request
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/leave/requests/create/:
+    post:
+      operationId: leave_requests_create_create
+      description: Submit a new leave request
+      summary: Create leave request
+      tags:
+      - leave
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaveRequestCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LeaveRequestCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LeaveRequestCreateRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveRequestCreate'
+          description: ''
+  /api/leave/types/:
+    get:
+      operationId: leave_types_list
+      description: List all leave types for the org.
+      tags:
+      - leave
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveType'
+          description: ''
+  /api/manager/team/status/:
+    get:
+      operationId: manager_team_status_retrieve
+      description: Retrieve team status overview including attendance, leave, and
+        timesheet status
+      summary: Get team status
+      tags:
+      - manager
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/me/:
+    get:
+      operationId: me_retrieve
+      description: Retrieve current authenticated user details
+      summary: Get current user
+      tags:
+      - me
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+          description: ''
+  /api/projects/:
+    get:
+      operationId: projects_list
+      description: List projects, optionally filtered by client.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - projects
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProjectList'
+          description: ''
+  /api/sites/:
+    get:
+      operationId: sites_list
+      description: List client sites, optionally filtered by client.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - sites
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedClientSiteList'
+          description: ''
+  /api/timesheets/{id}/:
+    get:
+      operationId: timesheets_retrieve
+      description: Retrieve specific timesheet by ID
+      summary: Get timesheet details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timesheet'
+          description: ''
+  /api/timesheets/{id}/approve/:
+    post:
+      operationId: timesheets_approve_create
+      description: Approve a submitted timesheet (manager only)
+      summary: Approve timesheet
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/timesheets/{id}/reject/:
+    post:
+      operationId: timesheets_reject_create
+      description: Reject a submitted timesheet (manager only)
+      summary: Reject timesheet
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/timesheets/{id}/submit/:
+    post:
+      operationId: timesheets_submit_create
+      description: Submit timesheet for approval (locks editing)
+      summary: Submit timesheet
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/timesheets/bulk-approve/:
+    post:
+      operationId: timesheets_bulk_approve_create
+      description: Approve all clean timesheets for direct reports
+      summary: Bulk approve clean timesheets
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/timesheets/current/:
+    get:
+      operationId: timesheets_current_retrieve
+      description: Retrieve current week timesheet (creates if not exists)
+      summary: Get current timesheet
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/timesheets/submitted/:
+    get:
+      operationId: timesheets_submitted_list
+      description: List submitted timesheets for a manager's direct reports.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - timesheets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTimesheetList'
+          description: ''
+  /api/worklogs/:
+    post:
+      operationId: worklogs_create
+      description: Log manual work time against a project
+      summary: Create work log entry
+      tags:
+      - worklogs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkLogEntryCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/WorkLogEntryCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WorkLogEntryCreateRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkLogEntryCreate'
+          description: ''
+  /api/worklogs/week/:
+    get:
+      operationId: worklogs_week_retrieve
+      description: Retrieve work log entries for a week
+      summary: Get weekly work logs
+      tags:
+      - worklogs
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+components:
+  schemas:
+    AssignmentDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        legal_entity:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        client_name:
+          type: string
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+          readOnly: true
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        site_name:
+          type: string
+          readOnly: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        legal_entity_name:
+          type: string
+          readOnly: true
+      required:
+      - client
+      - client_name
+      - created_at
+      - employee
+      - employee_name
+      - id
+      - legal_entity
+      - legal_entity_name
+      - org
+      - project
+      - project_name
+      - site_name
+      - updated_at
+    AttendanceEventCreate:
+      type: object
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        client_ts:
+          type: string
+          format: date-time
+          nullable: true
+        lat:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        lng:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        accuracy_m:
+          type: integer
+          nullable: true
+        device_id:
+          type: string
+          maxLength: 64
+        ip:
+          type: string
+          nullable: true
+          maxLength: 45
+        user_agent:
+          type: string
+          nullable: true
+      required:
+      - assignment_id
+      - device_id
+      - type
+    AttendanceEventCreateRequest:
+      type: object
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        client_ts:
+          type: string
+          format: date-time
+          nullable: true
+        lat:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        lng:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        accuracy_m:
+          type: integer
+          nullable: true
+        device_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        ip:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 45
+        user_agent:
+          type: string
+          nullable: true
+          minLength: 1
+      required:
+      - assignment_id
+      - device_id
+      - type
+    Client:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - org
+      - updated_at
+    ClientSite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        client_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        address:
+          type: string
+          nullable: true
+        lat:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        lng:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        radius_m:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - client
+      - client_name
+      - created_at
+      - id
+      - name
+      - org
+      - updated_at
+    CreateUserRequestRequest:
+      type: object
+      description: Serializer for creating user provisioning requests.
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          description: User's email address
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        department_id:
+          type: string
+          format: uuid
+          nullable: true
+        legal_entity_id:
+          type: string
+          format: uuid
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          default: EMPLOYEE
+        is_it_staff:
+          type: boolean
+          default: false
+        notes:
+          type: string
+          maxLength: 500
+      required:
+      - email
+      - first_name
+      - last_name
+      - legal_entity_id
+    CurrentUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        employee_profile:
+          allOf:
+          - $ref: '#/components/schemas/EmployeeProfile'
+          readOnly: true
+      required:
+      - email
+      - employee_profile
+      - id
+    EmployeeProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        user:
+          allOf:
+          - $ref: '#/components/schemas/User'
+          readOnly: true
+        primary_legal_entity:
+          type: string
+          format: uuid
+        legal_entity_name:
+          type: string
+          readOnly: true
+        department:
+          type: string
+          format: uuid
+          nullable: true
+        department_name:
+          type: string
+          readOnly: true
+        manager:
+          type: string
+          format: uuid
+          nullable: true
+        manager_name:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - department_name
+      - id
+      - legal_entity_name
+      - manager_name
+      - org
+      - primary_legal_entity
+      - updated_at
+      - user
+    EntityTypeEnum:
+      enum:
+      - ATTENDANCE_EVENT
+      - WORK_LOG_ENTRY
+      - TIMESHEET
+      - LEAVE_REQUEST
+      type: string
+      description: |-
+        * `ATTENDANCE_EVENT` - Attendance Event
+        * `WORK_LOG_ENTRY` - Work Log Entry
+        * `TIMESHEET` - Timesheet
+        * `LEAVE_REQUEST` - Leave Request
+    ExceptionFlag:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        manager:
+          type: string
+          format: uuid
+          nullable: true
+        manager_name:
+          type: string
+          readOnly: true
+        severity:
+          $ref: '#/components/schemas/SeverityEnum'
+        code:
+          type: string
+          maxLength: 50
+        entity_type:
+          $ref: '#/components/schemas/EntityTypeEnum'
+        entity_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ExceptionFlagStatusEnum'
+        note:
+          type: string
+          nullable: true
+        resolved_by:
+          type: string
+          format: uuid
+          nullable: true
+        resolved_by_name:
+          type: string
+          readOnly: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - code
+      - employee
+      - employee_name
+      - entity_id
+      - entity_type
+      - id
+      - manager_name
+      - org
+      - resolved_at
+      - resolved_by_name
+      - severity
+    ExceptionFlagStatusEnum:
+      enum:
+      - OPEN
+      - RESOLVED
+      type: string
+      description: |-
+        * `OPEN` - Open
+        * `RESOLVED` - Resolved
+    HRAssignment:
+      type: object
+      description: Extended serializer for HR assignment management with enriched
+        fields.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        legal_entity:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        client_name:
+          type: string
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+          readOnly: true
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        site_name:
+          type: string
+          readOnly: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        employee_email:
+          type: string
+          readOnly: true
+        legal_entity_name:
+          type: string
+          readOnly: true
+        duration_days:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+        check_in_lat:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        check_in_lng:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,7})?$
+          nullable: true
+        check_in_time:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - client
+      - client_name
+      - created_at
+      - duration_days
+      - employee
+      - employee_email
+      - employee_name
+      - id
+      - legal_entity
+      - legal_entity_name
+      - org
+      - project
+      - project_name
+      - site_name
+      - status
+      - updated_at
+    HRAssignmentBulkCreateRequest:
+      type: object
+      description: Serializer for bulk creating assignments.
+      properties:
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: List of employee IDs to assign
+          maxItems: 50
+          minItems: 1
+        client_id:
+          type: string
+          format: uuid
+          description: Client ID for the assignment
+        project_id:
+          type: string
+          format: uuid
+          description: Project ID for the assignment
+        site_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Optional site ID
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        policy:
+          allOf:
+          - $ref: '#/components/schemas/PolicyEnum'
+          default: CAPTURE_ONLY
+      required:
+      - client_id
+      - employee_ids
+      - project_id
+    HRAssignmentBulkResponse:
+      type: object
+      description: Serializer for bulk assignment creation response.
+      properties:
+        created:
+          type: array
+          items:
+            type: string
+            format: uuid
+        failed:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - created
+    HRAssignmentCreate:
+      type: object
+      description: Serializer for creating new assignments with validation.
+      properties:
+        employee:
+          type: string
+          format: uuid
+        legal_entity:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        project:
+          type: string
+          format: uuid
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+      required:
+      - client
+      - employee
+      - legal_entity
+      - project
+    HRAssignmentCreateRequest:
+      type: object
+      description: Serializer for creating new assignments with validation.
+      properties:
+        employee:
+          type: string
+          format: uuid
+        legal_entity:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        project:
+          type: string
+          format: uuid
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+      required:
+      - client
+      - employee
+      - legal_entity
+      - project
+    HRAssignmentUpdate:
+      type: object
+      description: |-
+        Serializer for updating existing assignments.
+
+        employee, legal_entity, client, project are read-only.
+        Only policy, start_date, end_date, is_active, and site are editable.
+      properties:
+        employee:
+          type: string
+          format: uuid
+          readOnly: true
+        legal_entity:
+          type: string
+          format: uuid
+          readOnly: true
+        client:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+      required:
+      - client
+      - employee
+      - legal_entity
+      - project
+    HRAssignmentUpdateRequest:
+      type: object
+      description: |-
+        Serializer for updating existing assignments.
+
+        employee, legal_entity, client, project are read-only.
+        Only policy, start_date, end_date, is_active, and site are editable.
+      properties:
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+    HREndAssignment:
+      type: object
+      description: Simple serializer for ending an assignment.
+      properties:
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        reason:
+          type: string
+          maxLength: 500
+    HREndAssignmentRequest:
+      type: object
+      description: Simple serializer for ending an assignment.
+      properties:
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        reason:
+          type: string
+          maxLength: 500
+    HRLeaveBalance:
+      type: object
+      description: Extended serializer for HR leave balance management.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        leave_type:
+          type: string
+          format: uuid
+        leave_type_name:
+          type: string
+          readOnly: true
+        leave_type_code:
+          type: string
+          readOnly: true
+        year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        balance_days:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        available:
+          type: string
+          readOnly: true
+        used:
+          type: string
+          readOnly: true
+        pending:
+          type: string
+          readOnly: true
+      required:
+      - available
+      - balance_days
+      - employee
+      - employee_name
+      - id
+      - leave_type
+      - leave_type_code
+      - leave_type_name
+      - org
+      - pending
+      - used
+      - year
+    HRLeaveBalanceAdjust:
+      type: object
+      description: Serializer for adjusting leave balance.
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Amount to adjust (positive to add, negative to subtract)
+        reason:
+          type: string
+          description: Reason for the adjustment
+          maxLength: 500
+        effective_date:
+          type: string
+          format: date
+          nullable: true
+          description: Effective date for the adjustment (defaults to today)
+      required:
+      - amount
+      - reason
+    HRLeaveBalanceAdjustRequest:
+      type: object
+      description: Serializer for adjusting leave balance.
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Amount to adjust (positive to add, negative to subtract)
+        reason:
+          type: string
+          minLength: 1
+          description: Reason for the adjustment
+          maxLength: 500
+        effective_date:
+          type: string
+          format: date
+          nullable: true
+          description: Effective date for the adjustment (defaults to today)
+      required:
+      - amount
+      - reason
+    HRLeaveType:
+      type: object
+      description: Extended serializer for HR leave type management.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        code:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        default_allowance_days:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        requires_approval:
+          type: boolean
+          default: true
+        paid:
+          type: boolean
+          default: true
+        max_days_per_year:
+          type: integer
+          default: 0
+        active:
+          type: boolean
+          default: true
+      required:
+      - default_allowance_days
+      - id
+      - name
+      - org
+    HRLeaveTypeRequest:
+      type: object
+      description: Extended serializer for HR leave type management.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        code:
+          type: string
+          nullable: true
+          minLength: 1
+        description:
+          type: string
+          nullable: true
+        default_allowance_days:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        requires_approval:
+          type: boolean
+          default: true
+        paid:
+          type: boolean
+          default: true
+        max_days_per_year:
+          type: integer
+          default: 0
+        active:
+          type: boolean
+          default: true
+      required:
+      - default_allowance_days
+      - name
+    HRPeople:
+      type: object
+      description: Extended serializer for HR people directory with additional fields.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        user:
+          allOf:
+          - $ref: '#/components/schemas/User'
+          readOnly: true
+        user_id:
+          type: string
+          format: uuid
+          readOnly: true
+        first_name:
+          type: string
+        last_name:
+          type: string
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+          readOnly: true
+        employee_id:
+          type: string
+          readOnly: true
+        department:
+          type: string
+          format: uuid
+          nullable: true
+        department_name:
+          type: string
+          readOnly: true
+          nullable: true
+        primary_legal_entity:
+          type: string
+          format: uuid
+        legal_entity_name:
+          type: string
+          readOnly: true
+        manager:
+          type: string
+          format: uuid
+          nullable: true
+        manager_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        manager_name:
+          type: string
+          readOnly: true
+          nullable: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        is_active:
+          type: boolean
+        status:
+          type: string
+          readOnly: true
+        avatar_url:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - avatar_url
+      - created_at
+      - department_name
+      - email
+      - employee_id
+      - first_name
+      - full_name
+      - id
+      - last_name
+      - legal_entity_name
+      - manager_id
+      - manager_name
+      - primary_legal_entity
+      - status
+      - updated_at
+      - user
+      - user_id
+    Holiday:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        name:
+          type: string
+          maxLength: 255
+        country_code:
+          type: string
+          default: NG
+          maxLength: 2
+        source:
+          $ref: '#/components/schemas/SourceEnum'
+        is_public:
+          type: boolean
+        is_override:
+          type: boolean
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+        legal_entity_name:
+          type: string
+          readOnly: true
+      required:
+      - date
+      - id
+      - legal_entity_name
+      - name
+      - org
+    HolidayImpactQuery:
+      type: object
+      properties:
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - end_date
+      - start_date
+    HolidayImport:
+      type: object
+      properties:
+        year:
+          type: integer
+          maximum: 2100
+          minimum: 2000
+        country_code:
+          type: string
+          default: NG
+          maxLength: 2
+          minLength: 2
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - year
+    HolidayImportRequest:
+      type: object
+      properties:
+        year:
+          type: integer
+          maximum: 2100
+          minimum: 2000
+        country_code:
+          type: string
+          minLength: 2
+          default: NG
+          maxLength: 2
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - year
+    HolidayOverride:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+          readOnly: true
+        date:
+          type: string
+          format: date
+        name:
+          type: string
+          maxLength: 255
+        country_code:
+          type: string
+          default: NG
+          maxLength: 2
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceEnum'
+          readOnly: true
+        is_public:
+          type: boolean
+        is_override:
+          type: boolean
+          readOnly: true
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+        legal_entity_name:
+          type: string
+          readOnly: true
+      required:
+      - date
+      - id
+      - is_override
+      - legal_entity_name
+      - name
+      - org
+      - source
+    HolidayOverrideRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        country_code:
+          type: string
+          minLength: 1
+          default: NG
+          maxLength: 2
+        is_public:
+          type: boolean
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - date
+      - name
+    LeaveBalance:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        leave_type:
+          type: string
+          format: uuid
+        leave_type_name:
+          type: string
+          readOnly: true
+        year:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        balance_days:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        used_days:
+          type: string
+          readOnly: true
+        pending_days:
+          type: string
+          readOnly: true
+      required:
+      - balance_days
+      - employee
+      - employee_name
+      - id
+      - leave_type
+      - leave_type_name
+      - org
+      - pending_days
+      - used_days
+      - year
+    LeaveRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        leave_type:
+          type: string
+          format: uuid
+        leave_type_name:
+          type: string
+          readOnly: true
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        working_days:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/LeaveStatusEnum'
+        approver:
+          type: string
+          format: uuid
+          nullable: true
+        approver_name:
+          type: string
+          readOnly: true
+        reason:
+          type: string
+          nullable: true
+        decided_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        rejection_reason:
+          type: string
+          nullable: true
+      required:
+      - approver_name
+      - decided_at
+      - employee
+      - employee_name
+      - end_date
+      - id
+      - leave_type
+      - leave_type_name
+      - org
+      - start_date
+      - working_days
+    LeaveRequestCreate:
+      type: object
+      properties:
+        leave_type_id:
+          type: string
+          format: uuid
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        reason:
+          type: string
+          nullable: true
+      required:
+      - end_date
+      - leave_type_id
+      - start_date
+    LeaveRequestCreateRequest:
+      type: object
+      properties:
+        leave_type_id:
+          type: string
+          format: uuid
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        reason:
+          type: string
+          nullable: true
+      required:
+      - end_date
+      - leave_type_id
+      - start_date
+    LeaveStatusEnum:
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      type: string
+      description: |-
+        * `PENDING` - Pending
+        * `APPROVED` - Approved
+        * `REJECTED` - Rejected
+    LeaveType:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 100
+        default_allowance_days:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+      required:
+      - default_allowance_days
+      - id
+      - name
+      - org
+    LegalEntity:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 255
+        code:
+          type: string
+          maxLength: 50
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - code
+      - created_at
+      - id
+      - name
+      - org
+      - updated_at
+    PaginatedAssignmentDetailList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentDetail'
+    PaginatedClientList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Client'
+    PaginatedClientSiteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientSite'
+    PaginatedHRAssignmentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/HRAssignment'
+    PaginatedHRLeaveBalanceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/HRLeaveBalance'
+    PaginatedHRPeopleList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/HRPeople'
+    PaginatedHolidayList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Holiday'
+    PaginatedLeaveRequestList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaveRequest'
+    PaginatedProjectList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+    PaginatedTimesheetList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Timesheet'
+    PaginatedUserProvisioningList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserProvisioning'
+    PatchedHRAssignmentUpdateRequest:
+      type: object
+      description: |-
+        Serializer for updating existing assignments.
+
+        employee, legal_entity, client, project are read-only.
+        Only policy, start_date, end_date, is_active, and site are editable.
+      properties:
+        site:
+          type: string
+          format: uuid
+          nullable: true
+        policy:
+          $ref: '#/components/schemas/PolicyEnum'
+        start_date:
+          type: string
+          format: date
+          nullable: true
+        end_date:
+          type: string
+          format: date
+          nullable: true
+        is_active:
+          type: boolean
+        work_area:
+          type: string
+          nullable: true
+          maxLength: 255
+    PatchedHRLeaveTypeRequest:
+      type: object
+      description: Extended serializer for HR leave type management.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        code:
+          type: string
+          nullable: true
+          minLength: 1
+        description:
+          type: string
+          nullable: true
+        default_allowance_days:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        requires_approval:
+          type: boolean
+          default: true
+        paid:
+          type: boolean
+          default: true
+        max_days_per_year:
+          type: integer
+          default: 0
+        active:
+          type: boolean
+          default: true
+    PatchedHolidayOverrideRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        country_code:
+          type: string
+          minLength: 1
+          default: NG
+          maxLength: 2
+        is_public:
+          type: boolean
+        legal_entity:
+          type: string
+          format: uuid
+          nullable: true
+    PolicyEnum:
+      enum:
+      - CAPTURE_ONLY
+      - STRICT_SITE
+      - ADHOC
+      type: string
+      description: |-
+        * `CAPTURE_ONLY` - Capture Only
+        * `STRICT_SITE` - Strict Site
+        * `ADHOC` - Ad-hoc
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        client:
+          type: string
+          format: uuid
+        client_name:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - client
+      - client_name
+      - created_at
+      - id
+      - name
+      - org
+      - updated_at
+    ProvisioningApprove:
+      type: object
+      description: Serializer for approving a provisioning request.
+      properties:
+        notes:
+          type: string
+          maxLength: 500
+    ProvisioningApproveRequest:
+      type: object
+      description: Serializer for approving a provisioning request.
+      properties:
+        notes:
+          type: string
+          maxLength: 500
+    RoleEnum:
+      enum:
+      - EMPLOYEE
+      - MANAGER
+      - ADMIN
+      type: string
+      description: |-
+        * `EMPLOYEE` - Employee
+        * `MANAGER` - Manager
+        * `ADMIN` - Admin
+    SeverityEnum:
+      enum:
+      - LOW
+      - MEDIUM
+      - HIGH
+      type: string
+      description: |-
+        * `LOW` - Low
+        * `MEDIUM` - Medium
+        * `HIGH` - High
+    SourceEnum:
+      enum:
+      - NAGER
+      - OVERRIDE
+      type: string
+      description: |-
+        * `NAGER` - Nager.Date API
+        * `OVERRIDE` - Manual Override
+    Timesheet:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        org:
+          type: string
+          format: uuid
+        employee:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        week_start:
+          type: string
+          format: date
+        week_end:
+          type: string
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/TimesheetStatusEnum'
+        submitted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        approved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        approved_by:
+          type: string
+          format: uuid
+          nullable: true
+        approved_by_name:
+          type: string
+          readOnly: true
+        rejection_reason:
+          type: string
+          nullable: true
+        locked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        total_attendance_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        total_worklog_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        expected_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        extra_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimesheetDay'
+          readOnly: true
+      required:
+      - approved_at
+      - approved_by_name
+      - days
+      - employee
+      - employee_name
+      - id
+      - locked_at
+      - org
+      - submitted_at
+      - week_end
+      - week_start
+    TimesheetDay:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        date:
+          type: string
+          format: date
+        attendance_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        break_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        worklog_minutes:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+        flags_count:
+          type: integer
+          maximum: 2147483647
+          minimum: -2147483648
+      required:
+      - date
+      - id
+    TimesheetStatusEnum:
+      enum:
+      - DRAFT
+      - SUBMITTED
+      - APPROVED
+      - REJECTED
+      type: string
+      description: |-
+        * `DRAFT` - Draft
+        * `SUBMITTED` - Submitted
+        * `APPROVED` - Approved
+        * `REJECTED` - Rejected
+    TypeEnum:
+      enum:
+      - IN
+      - OUT
+      - BREAK_START
+      - BREAK_END
+      type: string
+      description: |-
+        * `IN` - Clock In
+        * `OUT` - Clock Out
+        * `BREAK_START` - Break Start
+        * `BREAK_END` - Break End
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        full_name:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+      required:
+      - email
+      - full_name
+      - id
+    UserProvisioning:
+      type: object
+      description: Serializer for UserProvisioning model.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/UserProvisioningStatusEnum'
+        requested_by:
+          type: string
+          format: uuid
+        requested_by_name:
+          type: string
+          readOnly: true
+        employee_profile:
+          type: string
+          format: uuid
+        employee_name:
+          type: string
+          readOnly: true
+        employee_email:
+          type: string
+          readOnly: true
+        approved_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        approved_by_name:
+          type: string
+          readOnly: true
+          nullable: true
+        notes:
+          type: string
+        approved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - approved_at
+      - approved_by
+      - approved_by_name
+      - created_at
+      - employee_email
+      - employee_name
+      - employee_profile
+      - id
+      - requested_by
+      - requested_by_name
+      - updated_at
+    UserProvisioningStatusEnum:
+      enum:
+      - PENDING_HR
+      - ACTIVE
+      - REJECTED
+      type: string
+      description: |-
+        * `PENDING_HR` - Pending HR Approval
+        * `ACTIVE` - Active
+        * `REJECTED` - Rejected
+    UserRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+      required:
+      - email
+    WorkLogEntryCreate:
+      type: object
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+          nullable: true
+        minutes:
+          type: integer
+          maximum: 1440
+          minimum: 1
+        note:
+          type: string
+          nullable: true
+      required:
+      - assignment_id
+      - date
+      - minutes
+      - project_id
+    WorkLogEntryCreateRequest:
+      type: object
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        project_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+          nullable: true
+        minutes:
+          type: integer
+          maximum: 1440
+          minimum: 1
+        note:
+          type: string
+          nullable: true
+      required:
+      - assignment_id
+      - date
+      - minutes
+      - project_id
+  securitySchemes:
+    tokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Token-based authentication with required prefix "Token"
