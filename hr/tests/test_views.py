@@ -686,3 +686,198 @@ def test_hr_can_approve_it_request():
 
     assert approve_response.status_code == 200
     assert approve_response.data['status'] == 'ACTIVE'
+
+
+@pytest.mark.django_db
+def test_staff_directory_hr_admin_access():
+    """Test that HR admin can access staff directory."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Staff Dir')
+    entity1 = LegalEntity.objects.create(org=org, name='Entity 1', code='ENT1')
+    entity2 = LegalEntity.objects.create(org=org, name='Entity 2', code='ENT2')
+
+    # Create HR admin
+    admin = User.objects.create_user(
+        email='hrstaff@test.com',
+        first_name='HR',
+        last_name='Admin',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = entity1
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.save()
+
+    # Create employees in different legal entities
+    emp1_user = User.objects.create_user(
+        email='emp1@test.com',
+        first_name='John',
+        last_name='Doe',
+        password='pass123'
+    )
+    emp1 = EmployeeProfile.objects.get(user=emp1_user)
+    emp1.org = org
+    emp1.primary_legal_entity = entity1
+    emp1.role = EmployeeProfile.Role.EMPLOYEE
+    emp1.save()
+
+    emp2_user = User.objects.create_user(
+        email='emp2@test.com',
+        first_name='Jane',
+        last_name='Smith',
+        password='pass123'
+    )
+    emp2 = EmployeeProfile.objects.get(user=emp2_user)
+    emp2.org = org
+    emp2.primary_legal_entity = entity2
+    emp2.role = EmployeeProfile.Role.EMPLOYEE
+    emp2.save()
+
+    client.force_authenticate(user=admin)
+
+    response = client.get('/api/hr/staff-directory/')
+
+    assert response.status_code == 200
+    results = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+    assert len(results) >= 3  # At least HR admin + 2 employees
+
+
+@pytest.mark.django_db
+def test_staff_directory_manager_denied():
+    """Test that managers cannot access staff directory (HR admin only)."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Staff Deny')
+    entity = LegalEntity.objects.create(org=org, name='Entity', code='ENT')
+
+    # Create manager
+    manager = User.objects.create_user(
+        email='mgrstaff@test.com',
+        first_name='Manager',
+        last_name='User',
+        password='mgr123'
+    )
+    manager_profile = EmployeeProfile.objects.get(user=manager)
+    manager_profile.org = org
+    manager_profile.primary_legal_entity = entity
+    manager_profile.role = EmployeeProfile.Role.MANAGER
+    manager_profile.save()
+
+    client.force_authenticate(user=manager)
+
+    response = client.get('/api/hr/staff-directory/')
+
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_staff_directory_legal_entity_filter():
+    """Test that legal entity filter works in staff directory."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Filter')
+    entity1 = LegalEntity.objects.create(org=org, name='Entity 1', code='ENTF1')
+    entity2 = LegalEntity.objects.create(org=org, name='Entity 2', code='ENTF2')
+
+    # Create HR admin
+    admin = User.objects.create_user(
+        email='hrfilter@test.com',
+        first_name='HR',
+        last_name='Filter',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = entity1
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.save()
+
+    # Create employees in different legal entities
+    emp1_user = User.objects.create_user(
+        email='emp1f@test.com',
+        first_name='Entity1',
+        last_name='Employee',
+        password='pass123'
+    )
+    emp1 = EmployeeProfile.objects.get(user=emp1_user)
+    emp1.org = org
+    emp1.primary_legal_entity = entity1
+    emp1.role = EmployeeProfile.Role.EMPLOYEE
+    emp1.save()
+
+    emp2_user = User.objects.create_user(
+        email='emp2f@test.com',
+        first_name='Entity2',
+        last_name='Employee',
+        password='pass123'
+    )
+    emp2 = EmployeeProfile.objects.get(user=emp2_user)
+    emp2.org = org
+    emp2.primary_legal_entity = entity2
+    emp2.role = EmployeeProfile.Role.EMPLOYEE
+    emp2.save()
+
+    client.force_authenticate(user=admin)
+
+    # Filter by entity1
+    response = client.get(f'/api/hr/staff-directory/?legal_entity={entity1.id}')
+
+    assert response.status_code == 200
+    results = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+    entity1_ids = [r['id'] for r in results]
+    # Convert to string for comparison (API returns strings)
+    assert str(emp1.id) in entity1_ids or emp1.id in entity1_ids
+    assert str(emp2.id) not in entity1_ids and emp2.id not in entity1_ids
+
+
+@pytest.mark.django_db
+def test_staff_directory_update_employee():
+    """Test that HR admin can update employee via staff directory."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Update')
+    entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTU')
+
+    # Create HR admin
+    admin = User.objects.create_user(
+        email='hrupdate@test.com',
+        first_name='HR',
+        last_name='Update',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = entity
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.save()
+
+    # Create employee
+    emp_user = User.objects.create_user(
+        email='empupdate@test.com',
+        first_name='Original',
+        last_name='Name',
+        password='pass123'
+    )
+    emp = EmployeeProfile.objects.get(user=emp_user)
+    emp.org = org
+    emp.primary_legal_entity = entity
+    emp.role = EmployeeProfile.Role.EMPLOYEE
+    emp.save()
+
+    client.force_authenticate(user=admin)
+
+    # Update employee
+    response = client.patch(
+        f'/api/hr/staff-directory/{emp.id}/',
+        {'role': 'MANAGER'},
+        format='json'
+    )
+
+    assert response.status_code == 200
+    assert response.data['role'] == 'MANAGER'
+
+    # Verify update in DB
+    emp.refresh_from_db()
+    assert emp.role == EmployeeProfile.Role.MANAGER

@@ -62,6 +62,11 @@ class HRPeopleListView(generics.ListAPIView):
                 Q(user__email__icontains=search)
             )
 
+        # Legal entity filter
+        legal_entity = self.request.query_params.get('legal_entity')
+        if legal_entity:
+            queryset = queryset.filter(primary_legal_entity_id=legal_entity)
+
         # Department filter
         department = self.request.query_params.get('department')
         if department:
@@ -130,6 +135,108 @@ class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
     @extend_schema(
         summary='Update person profile',
         description='Update an employee profile (HR Admin only)'
+    )
+    def patch(self, request, id):
+        """Update person details by ID."""
+        employee = request.user.employee_profile
+
+        try:
+            person = EmployeeProfile.objects.get(id=id, org=employee.org)
+        except EmployeeProfile.DoesNotExist:
+            return Response(
+                {'error': 'Employee not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = HRPeopleUpdateSerializer(person, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated_person = serializer.save()
+
+        response_serializer = HRPeopleSerializer(updated_person)
+        return Response(response_serializer.data)
+
+
+class StaffDirectoryListView(generics.ListAPIView):
+    """
+    Cross-organization staff directory for HR Admins.
+    Shows employees across all legal entities within the organization.
+    Similar to HRPeopleListView but restricted to HR Admins only.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HRPeopleSerializer
+
+    @extend_schema(
+        summary='Staff directory (cross-org)',
+        description='List all employees across all legal entities (HR Admin only)'
+    )
+    def get_queryset(self):
+        employee = self.request.user.employee_profile
+        queryset = EmployeeProfile.objects.filter(
+            org=employee.org
+        ).select_related(
+            'user', 'department', 'primary_legal_entity', 'manager__user'
+        ).order_by('user__first_name', 'user__last_name', 'id')
+
+        # Search parameter
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search) |
+                Q(user__last_name__icontains=search) |
+                Q(user__email__icontains=search)
+            )
+
+        # Legal entity filter
+        legal_entity = self.request.query_params.get('legal_entity')
+        if legal_entity:
+            queryset = queryset.filter(primary_legal_entity_id=legal_entity)
+
+        # Department filter
+        department = self.request.query_params.get('department')
+        if department:
+            queryset = queryset.filter(department_id=department)
+
+        # Role filter
+        role = self.request.query_params.get('role')
+        if role:
+            queryset = queryset.filter(role=role)
+
+        # Active status filter
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+
+        return queryset
+
+
+class StaffDirectoryDetailView(generics.RetrieveUpdateAPIView):
+    """
+    Staff directory detail view with editing (HR Admin only).
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+
+    @extend_schema(
+        summary='Get staff directory entry',
+        description='Get detailed staff directory entry'
+    )
+    def get(self, request, id):
+        """Get person details by ID."""
+        employee = request.user.employee_profile
+
+        try:
+            person = EmployeeProfile.objects.get(id=id, org=employee.org)
+        except EmployeeProfile.DoesNotExist:
+            return Response(
+                {'error': 'Employee not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = HRPeopleSerializer(person)
+        return Response(serializer.data)
+
+    @extend_schema(
+        summary='Update staff directory entry',
+        description='Update employee profile (HR Admin only)'
     )
     def patch(self, request, id):
         """Update person details by ID."""

@@ -8,6 +8,10 @@ urlpatterns = [
     path('people/', views.HRPeopleListView.as_view(), name='hr_people_list'),
     path('people/<uuid:id>/', views.HRPeopleDetailView.as_view(), name='hr_people_detail'),
 
+    # Staff Directory (HR Admin only, cross-legal-entity search)
+    path('staff-directory/', views.StaffDirectoryListView.as_view(), name='hr_staff_directory'),
+    path('staff-directory/<uuid:id>/', views.StaffDirectoryDetailView.as_view(), name='hr_staff_directory_detail'),
+
     # Leave Type Management (HR Admin)
     path('leave/types/', views.HRLeaveTypeListView.as_view(), name='hr_leave_types_list'),
     path('leave/types/create/', views.HRLeaveTypeCreateView.as_view(), name='hr_leave_type_create'),
@@ -27,4 +31,10 @@ urlpatterns = [
     path('assignments/<uuid:id>/end/', views.HREndAssignmentView.as_view(), name='hr_assignment_end'),
     # Bulk Assignment Management
     path('assignments/bulk/', views.HRAssignmentBulkCreateView.as_view(), name='hr_assignment_bulk_create'),
+
+    # User Provisioning (HR + IT workflow)
+    path('provisioning/create/', views.ProvisioningCreateView.as_view(), name='hr_provisioning_create'),
+    path('provisioning/pending/', views.ProvisioningPendingListView.as_view(), name='hr_provisioning_pending'),
+    path('provisioning/<uuid:id>/approve/', views.ProvisioningApproveView.as_view(), name='hr_provisioning_approve'),
+    path('provisioning/<uuid:id>/reject/', views.ProvisioningRejectView.as_view(), name='hr_provisioning_reject'),
 ]
