@@ -3,7 +3,9 @@
  */
 
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Card, Button, Drawer, Input, NotAvailableBanner, Select, Skeleton, Badge } from '../../components/common';
+import { OffboardModal } from '../../components/hr';
 import { useHrPeople, useHrUpdatePerson } from '../../hooks';
 import { getApiError } from '../../api/client';
 import { useToast } from '../../components/common/Toast';
@@ -33,6 +35,7 @@ export function HRPeoplePage() {
   const [selected, setSelected] = useState<EmployeeProfile | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null);
+  const [offboardModalOpen, setOffboardModalOpen] = useState(false);
 
   const peopleList = people.data?.available ? people.data.data : [];
   const listAvailable = people.data?.available !== false;
@@ -78,6 +81,16 @@ export function HRPeoplePage() {
     setSelected(null);
   };
 
+  const openOffboardModal = () => {
+    setDrawerOpen(false);
+    setOffboardModalOpen(true);
+  };
+
+  const closeOffboardModal = () => {
+    setOffboardModalOpen(false);
+    setSelected(null);
+  };
+
   const canUpdate = listAvailable && updateAvailable !== false;
 
   const handleSave = async () => {
@@ -115,9 +128,14 @@ export function HRPeoplePage() {
           <h1 className="text-2xl font-bold">People</h1>
           <p className="text-gray-500">Staff directory (search, filter, edit roles and reporting lines).</p>
         </div>
-        <Button variant="secondary" disabled>
-          Bulk import (coming soon)
-        </Button>
+        <div className="flex gap-2">
+          <Link to="/app/hr/approvals">
+            <Button variant="primary">Create New User</Button>
+          </Link>
+          <Button variant="secondary" disabled>
+            Bulk import (coming soon)
+          </Button>
+        </div>
       </div>
 
       {people.data?.available === false ? <NotAvailableBanner /> : null}
@@ -206,6 +224,11 @@ export function HRPeoplePage() {
         size="md"
         footer={
           <>
+            {selected?.is_active && (
+              <Button variant="danger" onClick={openOffboardModal}>
+                Offboard Employee
+              </Button>
+            )}
             <Button variant="ghost" onClick={closeDrawer}>
               Cancel
             </Button>
@@ -237,7 +260,7 @@ export function HRPeoplePage() {
             />
 
             <Select
-              label="Legal Entity"
+              label="Company"
               value={selected.primary_legal_entity}
               onChange={(e) => setSelected({ ...selected, primary_legal_entity: e.target.value })}
               options={entityOptions}
@@ -266,6 +289,12 @@ export function HRPeoplePage() {
           </div>
         ) : null}
       </Drawer>
+
+      <OffboardModal
+        isOpen={offboardModalOpen}
+        onClose={closeOffboardModal}
+        employee={selected}
+      />
     </div>
   );
 }
