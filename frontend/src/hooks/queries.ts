@@ -5,14 +5,15 @@
 import type { AxiosError } from 'axios';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../api/query-keys';
-import { authApi, assignmentApi, attendanceApi, worklogApi, timesheetApi, leaveApi } from '../api';
+import { authApi, assignmentApi, attendanceApi, timesheetApi, leaveApi } from '../api';
 import { opsApi } from '../api/ops';
 import type { OpsMessageCreate } from '../api/ops';
 import type {
   AttendanceEventCreate,
-  WorkLogEntryCreate,
+  ClientCreateInput,
   LeaveRequestCreate,
-  UserRole
+  UserRole,
+  WeeklyFlight
 } from '../types';
 import { setToken, setUser, clearAuth } from '../utils/auth';
 import { queueEvent } from '../utils/offlineQueue';
@@ -128,28 +129,6 @@ export function useCreateAttendanceEventOffline() {
       if (result.success) {
         localStorage.setItem('last_used_assignment_id', variables.assignment_id);
       }
-    }
-  });
-}
-
-// Worklog Queries
-export function useWorklogWeek(weekStart: string) {
-  return useQuery({
-    queryKey: queryKeys.worklogWeek(weekStart),
-    queryFn: () => worklogApi.getWeek(weekStart),
-    enabled: !!weekStart,
-    staleTime: 5 * 60 * 1000
-  });
-}
-
-export function useCreateWorklogEntry() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (data: WorkLogEntryCreate) => worklogApi.createEntry(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['worklogs'] });
-      queryClient.invalidateQueries({ queryKey: ['timesheets'] });
     }
   });
 }
@@ -452,11 +431,86 @@ export function useHrClients() {
   });
 }
 
-export function useHrProjects() {
+export function useHrCreateClient() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: ClientCreateInput) => opsApi.hr.createClient(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrClients });
+    }
+  });
+}
+
+export function useHrUpdateClient() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { name?: string } }) => opsApi.hr.updateClient(id, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrClients });
+      queryClient.invalidateQueries({ queryKey: ['hr', 'work', 'sites'] });
+    }
+  });
+}
+
+export function useHrProjects(clientId?: string) {
   return useQuery({
-    queryKey: queryKeys.hrProjects,
-    queryFn: () => opsApi.hr.listProjects(),
+    queryKey: queryKeys.hrProjects(clientId),
+    queryFn: () => opsApi.hr.listProjects(clientId),
+    enabled: !!clientId,
     staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrSites(clientId?: string) {
+  return useQuery({
+    queryKey: queryKeys.hrSites(clientId),
+    queryFn: () => opsApi.hr.listSites(clientId),
+    enabled: !!clientId,
+    staleTime: 10 * 60 * 1000
+  });
+}
+
+export function useHrCreateSite() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      client_id: string;
+      name: string;
+      address?: string | null;
+      lat?: string | null;
+      lng?: string | null;
+      radius_m?: number;
+    }) => opsApi.hr.createSite(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'work', 'sites'] });
+    }
+  });
+}
+
+export function useHrUpdateSite() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      patch
+    }: {
+      id: string;
+      patch: {
+        client_id?: string;
+        name?: string;
+        address?: string | null;
+        lat?: string | null;
+        lng?: string | null;
+        radius_m?: number;
+      };
+    }) => opsApi.hr.updateSite(id, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'work', 'sites'] });
+    }
   });
 }
 
@@ -529,5 +583,241 @@ export function useHrOpenExceptions() {
     queryKey: queryKeys.hrOpenExceptions,
     queryFn: () => opsApi.hr.listOpenExceptions(),
     staleTime: 2 * 60 * 1000
+  });
+}
+
+// HR - Staff Directory
+export function useStaffDirectory(filters?: Record<string, string | boolean | undefined>) {
+  return useQuery({
+    queryKey: queryKeys.hrStaffDirectory(filters),
+    queryFn: () => opsApi.hr.listStaffDirectory(filters),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
+export function useStaffDirectoryMember(id: string) {
+  return useQuery({
+    queryKey: queryKeys.hrStaffDirectoryMember(id),
+    queryFn: () => opsApi.hr.getStaffDirectoryMember(id),
+    enabled: !!id
+  });
+}
+
+export function useUpdateStaffDirectoryMember() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { first_name?: string; last_name?: string; email?: string; department?: string; manager?: string; role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN'; is_active?: boolean } }) =>
+      opsApi.hr.updateStaffDirectoryMember(id, patch),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
+    }
+  });
+}
+
+// HR - Assignments
+export function useHrAssignmentsList(filters?: Record<string, string | boolean | undefined>) {
+  return useQuery({
+    queryKey: queryKeys.hrAssignments(filters),
+    queryFn: () => opsApi.hr.listAssignments(filters),
+    staleTime: 2 * 60 * 1000
+  });
+}
+
+// HR - User Approvals (IT + HR collaborative workflow)
+export function usePendingProvisioning() {
+  return useQuery({
+    queryKey: queryKeys.hrPendingProvisioning,
+    queryFn: () => opsApi.hr.listPendingProvisioning(),
+    staleTime: 2 * 60 * 1000,
+    refetchInterval: 30 * 1000 // Poll every 30 seconds
+  });
+}
+
+// Simpler alias
+export const usePendingApproval = usePendingProvisioning;
+
+export function useCreateUserProvisioning() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: { email: string; first_name: string; last_name: string; birth_date?: string | null; legal_entity_id: string; department_id?: string; role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN'; is_it_staff?: boolean; notes?: string }) =>
+      opsApi.hr.createUserProvisioning(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+      queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
+    }
+  });
+}
+
+// Simpler alias
+export const useCreateUserApproval = useCreateUserProvisioning;
+
+export function useApproveProvisioning() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, notes }: { id: string; notes?: string }) => opsApi.hr.approveProvisioning(id, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+      queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
+    }
+  });
+}
+
+// Simpler alias
+export const useApproveApproval = useApproveProvisioning;
+
+export function useRejectProvisioning() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => opsApi.hr.rejectProvisioning(id, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+    }
+  });
+}
+
+// Simpler alias
+export const useRejectApproval = useRejectProvisioning;
+
+// Weekly Flights
+export function useWeeklyFlights(weekStart: string) {
+  return useQuery({
+    queryKey: queryKeys.hrWeeklyFlights(weekStart),
+    queryFn: () => opsApi.hr.flights.getForWeek(weekStart),
+    enabled: !!weekStart,
+    staleTime: 5 * 60 * 1000
+  });
+}
+
+export function useSaveWeeklyFlights() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ weekStart, flights }: { weekStart: string; flights: Array<Omit<WeeklyFlight, 'id'>> }) =>
+      opsApi.hr.flights.saveForWeek(weekStart, flights),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrWeeklyFlights(variables.weekStart) });
+    }
+  });
+}
+
+export function useDeleteFlight() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (flightId: string) => opsApi.hr.flights.delete(flightId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'weekly-flights'] });
+    }
+  });
+}
+
+// Offboarding
+export function useOffboardEmployee() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ employeeId, payload }: {
+      employeeId: string;
+      payload: {
+        exit_date: string;
+        exit_reason: string;
+        exit_reason_other?: string;
+        property_retrieved: boolean;
+        property_notes?: string;
+      }
+    }) => opsApi.hr.offboardEmployee(employeeId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'people'] });
+      queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
+    }
+  });
+}
+
+export function useUpdateOnboardingStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ employeeId, status }: { employeeId: string; status: string }) =>
+      opsApi.hr.updateOnboardingStatus(employeeId, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr', 'people'] });
+    }
+  });
+}
+
+// ============================================================
+// Notification Hooks
+// ============================================================
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: queryKeys.notifications,
+    queryFn: () => opsApi.notifications.list(),
+    staleTime: 1 * 60 * 1000, // 1 minute
+    refetchInterval: 2 * 60 * 1000 // Refetch every 2 minutes
+  });
+}
+
+export function useUnreadCount() {
+  return useQuery({
+    queryKey: queryKeys.unreadCount,
+    queryFn: () => opsApi.notifications.getUnreadCount(),
+    staleTime: 30 * 1000, // 30 seconds
+    refetchInterval: 1 * 60 * 1000 // Refetch every minute
+  });
+}
+
+export function useMarkAsRead() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (notificationId: string) => opsApi.notifications.markAsRead(notificationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    }
+  });
+}
+
+export function useMarkAllAsRead() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => opsApi.notifications.markAllAsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    }
+  });
+}
+
+export function useNotificationPreferences() {
+  return useQuery({
+    queryKey: queryKeys.notificationPreferences,
+    queryFn: () => opsApi.notifications.getPreferences(),
+    staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+}
+
+export function useUpdateNotificationPreferences() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (prefs: Partial<{
+      enable_in_app: boolean;
+      enable_missed_clock_in: boolean;
+      enable_forgot_clock_out: boolean;
+      enable_still_clocked_in: boolean;
+      enable_email: boolean;
+      email_missed_clock_in: boolean;
+      email_forgot_clock_out: boolean;
+      email_still_clocked_in: boolean;
+      email_daily_summary: boolean;
+    }>) => opsApi.notifications.updatePreferences(prefs),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
+    }
   });
 }

@@ -9,7 +9,14 @@ import type { AxiosError } from 'axios';
 import api from './client';
 import type {
   ApiError,
+  Assignment,
   Client,
+  ClientCreateResult,
+  ClientCreateInput,
+  ClientSite,
+  ClientSiteCreateInput,
+  ClientSiteUpdateInput,
+  ClientUpdateInput,
   EmployeeProfile,
   ExceptionFlag,
   Holiday,
@@ -20,8 +27,11 @@ import type {
   LeaveRequest,
   LeaveType,
   ManagerTeamStatus,
+  NotificationListResponse,
+  NotificationPreference,
   Project,
-  Timesheet
+  Timesheet,
+  WeeklyFlight
 } from '../types';
 
 type PaginatedResponse<T> = {
@@ -129,6 +139,43 @@ export const opsApi = {
     }
   },
 
+  notifications: {
+    list: async () => {
+      const response = await api.get<NotificationListResponse>('/notifications/');
+      return response.data;
+    },
+    getUnreadCount: async () => {
+      const response = await api.get<{ unread_count: number }>('/notifications/unread-count/');
+      return response.data;
+    },
+    markAsRead: async (notificationId: string) => {
+      const response = await api.post<{ status: string }>('/notifications/mark-read/', { notification_id: notificationId });
+      return response.data;
+    },
+    markAllAsRead: async () => {
+      const response = await api.post<{ marked_count: number }>('/notifications/mark-all-read/');
+      return response.data;
+    },
+    getPreferences: async () => {
+      const response = await api.get<NotificationPreference>('/notifications/preferences/');
+      return response.data;
+    },
+    updatePreferences: async (prefs: Partial<{
+      enable_in_app: boolean;
+      enable_missed_clock_in: boolean;
+      enable_forgot_clock_out: boolean;
+      enable_still_clocked_in: boolean;
+      enable_email: boolean;
+      email_missed_clock_in: boolean;
+      email_forgot_clock_out: boolean;
+      email_still_clocked_in: boolean;
+      email_daily_summary: boolean;
+    }>) => {
+      const response = await api.put<NotificationPreference>('/notifications/preferences/', prefs);
+      return response.data;
+    }
+  },
+
   messaging: {
     sendMessage: async (payload: OpsMessageCreate) => {
       const response = await api.post<{ id?: string; message?: string }>('/messages/', payload);
@@ -191,10 +238,31 @@ export const opsApi = {
         api.get<Client[] | PaginatedResponse<Client>>('/clients/').then((r) => unwrapList(r.data))
       ),
 
-    listProjects: async () =>
-      fetchIfAvailable(() =>
-        api.get<Project[] | PaginatedResponse<Project>>('/projects/').then((r) => unwrapList(r.data))
-      ),
+    createClient: async (payload: ClientCreateInput) =>
+      fetchIfAvailable(() => api.post<ClientCreateResult>('/clients/', payload).then((r) => r.data)),
+
+    updateClient: async (id: string, patch: ClientUpdateInput) =>
+      fetchIfAvailable(() => api.patch<Client>(`/clients/${id}/`, patch).then((r) => r.data)),
+
+    listProjects: async (client_id?: string) => {
+      const query = client_id ? `?client_id=${encodeURIComponent(client_id)}` : '';
+      return fetchIfAvailable(() =>
+        api.get<Project[] | PaginatedResponse<Project>>(`/projects/${query}`).then((r) => unwrapList(r.data))
+      );
+    },
+
+    listSites: async (client_id?: string) => {
+      const query = client_id ? `?client_id=${encodeURIComponent(client_id)}` : '';
+      return fetchIfAvailable(() =>
+        api.get<ClientSite[] | PaginatedResponse<ClientSite>>(`/sites/${query}`).then((r) => unwrapList(r.data))
+      );
+    },
+
+    createSite: async (payload: ClientSiteCreateInput) =>
+      fetchIfAvailable(() => api.post<ClientSite>('/sites/', payload).then((r) => r.data)),
+
+    updateSite: async (id: string, patch: ClientSiteUpdateInput) =>
+      fetchIfAvailable(() => api.patch<ClientSite>(`/sites/${id}/`, patch).then((r) => r.data)),
 
     // Holidays
     listHolidays: async (year?: number, legal_entity?: string) => {
@@ -233,6 +301,224 @@ export const opsApi = {
     listOpenExceptions: async () =>
       fetchIfAvailable(() =>
         api.get<ExceptionFlag[] | PaginatedResponse<ExceptionFlag>>('/exceptions/?status=OPEN').then((r) => unwrapList(r.data))
+      ),
+
+    // Assignments (enhanced with bulk and GPS)
+    listAssignments: async (filters?: {
+      employee_id?: string;
+      client_id?: string;
+      project_id?: string;
+      is_active?: boolean;
+      search?: string;
+    }) => {
+      const params = new URLSearchParams();
+      if (filters?.employee_id) params.set('employee_id', filters.employee_id);
+      if (filters?.client_id) params.set('client_id', filters.client_id);
+      if (filters?.project_id) params.set('project_id', filters.project_id);
+      if (filters?.is_active !== undefined) params.set('is_active', String(filters.is_active));
+      if (filters?.search) params.set('search', filters.search);
+      const query = params.toString() ? `?${params.toString()}` : '';
+      return fetchIfAvailable(() =>
+        api.get('/hr/assignments/' + query).then((r) => unwrapList(r.data))
+      );
+    },
+
+    createBulkAssignments: async (payload: {
+      employee_ids: string[];
+      client_id: string;
+      project_id: string;
+      site_id?: string;
+      work_area?: string;
+      start_date?: string;
+      end_date?: string;
+      policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+    }) =>
+      fetchIfAvailable(() =>
+        api.post<{ created: string[]; failed?: Array<{ id: string; error: string }> }>('/hr/assignments/bulk/', payload).then((r) => r.data)
+      ),
+
+    createAssignment: async (data: {
+      employee: string;
+      legal_entity: string;
+      client: string;
+      project: string;
+      site?: string;
+      work_area?: string;
+      start_date?: string;
+      end_date?: string;
+      policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+    }) =>
+      fetchIfAvailable(() =>
+        api.post<Assignment>('/hr/assignments/', data).then((r) => r.data)
+      ),
+
+    updateAssignment: async (id: string, data: {
+      policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+      start_date?: string;
+      end_date?: string;
+      is_active?: boolean;
+      site?: string;
+      work_area?: string;
+    }) =>
+      fetchIfAvailable(() =>
+        api.patch<Assignment>(`/hr/assignments/${id}/`, data).then((r) => r.data)
+      ),
+
+    endAssignment: async (id: string, end_date?: string, reason?: string) =>
+      fetchIfAvailable(() => {
+        const payload: { end_date?: string; reason?: string } = {};
+        if (end_date !== undefined) payload.end_date = end_date;
+        if (reason !== undefined) payload.reason = reason;
+        return api.post<Assignment>(`/hr/assignments/${id}/end/`, payload).then((r) => r.data);
+      }),
+
+    deleteAssignment: async (id: string) =>
+      fetchIfAvailable(() =>
+        api.delete<{ ok?: boolean }>(`/hr/assignments/${id}/`).then((r) => r.data)
+      ),
+
+    // Staff Directory (HR Admin only, cross-org)
+    listStaffDirectory: async (filters?: {
+      search?: string;
+      legal_entity?: string;
+      department?: string;
+      role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+      is_active?: boolean;
+    }) => {
+      const params = new URLSearchParams();
+      if (filters?.search) params.set('search', filters.search);
+      if (filters?.legal_entity) params.set('legal_entity', filters.legal_entity);
+      if (filters?.department) params.set('department', filters.department);
+      if (filters?.role) params.set('role', filters.role);
+      if (filters?.is_active !== undefined) params.set('is_active', String(filters.is_active));
+      const query = params.toString() ? `?${params.toString()}` : '';
+      return fetchIfAvailable(() =>
+        api.get<EmployeeProfile[]>('/hr/staff-directory/' + query).then((r) => r.data)
+      );
+    },
+
+    getStaffDirectoryMember: async (id: string) =>
+      fetchIfAvailable(() =>
+        api.get<EmployeeProfile>(`/hr/staff-directory/${id}/`).then((r) => r.data)
+      ),
+
+    updateStaffDirectoryMember: async (id: string, patch: {
+      first_name?: string;
+      last_name?: string;
+      email?: string;
+      department?: string;
+      manager?: string;
+      role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+      is_active?: boolean;
+    }) =>
+      fetchIfAvailable(() =>
+        api.patch<EmployeeProfile>(`/hr/staff-directory/${id}/`, patch).then((r) => r.data)
+      ),
+
+    // User Provisioning (HR + IT collaborative workflow)
+    createUserProvisioning: async (payload: {
+      email: string;
+      first_name: string;
+      last_name: string;
+      birth_date?: string | null;
+      legal_entity_id: string;
+      department_id?: string;
+      role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+      is_it_staff?: boolean;
+      notes?: string;
+    }) =>
+      fetchIfAvailable(() =>
+        api.post<{
+          id: string;
+          status: 'PENDING_HR' | 'ACTIVE';
+          employee_name: string;
+          employee_email: string;
+          notes?: string;
+        }>('/hr/provisioning/create/', payload).then((r) => r.data)
+      ),
+
+    listPendingProvisioning: async () =>
+      fetchIfAvailable(() =>
+        api
+          .get<
+            | {
+                id: string;
+                status: 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
+                requested_by_name: string;
+                employee_name: string;
+                employee_email: string;
+                notes?: string;
+                created_at: string;
+              }[]
+            | PaginatedResponse<{
+                id: string;
+                status: 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
+                requested_by_name: string;
+                employee_name: string;
+                employee_email: string;
+                notes?: string;
+                created_at: string;
+              }>
+          >('/hr/provisioning/pending/')
+          .then((r) => unwrapList(r.data))
+      ),
+
+    approveProvisioning: async (id: string, notes?: string) =>
+      fetchIfAvailable(() =>
+        api.post(`/hr/provisioning/${id}/approve/`, notes ? { notes } : {}).then((r) => r.data)
+      ),
+
+    rejectProvisioning: async (id: string, reason: string) =>
+      fetchIfAvailable(() =>
+        api.post(`/hr/provisioning/${id}/reject/`, { notes: reason }).then((r) => r.data)
+      ),
+
+    // Weekly Flights
+    flights: {
+      getForWeek: async (weekStart: string) =>
+        fetchIfAvailable(() =>
+          api.get<{ week_start: string; flights: WeeklyFlight[] }>(
+            `/hr/flights/?week_start=${encodeURIComponent(weekStart)}`
+          ).then((r) => r.data)
+        ),
+
+      saveForWeek: async (weekStart: string, flights: Omit<WeeklyFlight, 'id'>[]) =>
+        fetchIfAvailable(() =>
+          api.post<{ week_start: string; flights: WeeklyFlight[] }>(
+            '/hr/flights/bulk/',
+            { week_start: weekStart, flights }
+          ).then((r) => r.data)
+        ),
+
+      delete: async (flightId: string) =>
+        fetchIfAvailable(() =>
+          api.delete<{ ok?: boolean }>(`/hr/flights/${flightId}/`).then((r) => r.data)
+        )
+    },
+
+    offboardEmployee: async (
+      employeeId: string,
+      payload: {
+        exit_date: string;
+        exit_reason: string;
+        exit_reason_other?: string;
+        property_retrieved: boolean;
+        property_notes?: string;
+      }
+    ) =>
+      fetchIfAvailable(() =>
+        api.post<EmployeeProfile>(
+          `/hr/people/${employeeId}/offboard/`,
+          payload
+        ).then((r) => r.data)
+      ),
+
+    updateOnboardingStatus: async (employeeId: string, status: string) =>
+      fetchIfAvailable(() =>
+        api.patch<EmployeeProfile>(
+          `/hr/people/${employeeId}/`,
+          { onboarding_status: status }
+        ).then((r) => r.data)
       )
   }
 };

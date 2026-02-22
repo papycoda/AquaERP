@@ -1,0 +1,49 @@
+/* Print stylesheet for Weekly HR Report */
+@media print {
+  /* Hide navigation and buttons */
+  .no-print,
+  button,
+  nav,
+  [role="navigation"] {
+    display: none !important;
+  }
+
+  /* Page layout */
+  body {
+    font-size: 12pt;
+    line-height: 1.4;
+    color: black;
+    background: white;
+  }
+
+  /* Cards */
+  .card,
+  [class*="Card"] {
+    page-break-inside: avoid;
+    border: none;
+    box-shadow: none;
+    margin-bottom: 1rem;
+  }
+
+  /* Links */
+  a {
+    color: black;
+    text-decoration: none;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th, td {
+    border: 1px solid #ddd;
+    padding: 0.5rem;
+  }
+
+  /* Headers */
+  h1, h2, h3 {
+    page-break-after: avoid;
+  }
+}
