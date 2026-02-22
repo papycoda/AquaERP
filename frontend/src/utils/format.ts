@@ -120,3 +120,62 @@ export function getRelativeTime(dateStr: string): string {
   if (diffDays < 7) return `${diffDays}d ago`;
   return formatDate(dateStr);
 }
+
+/**
+ * Get ISO week string from date (e.g., "2025-W08")
+ */
+export function getWeekParam(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  const year = d.getFullYear();
+  const jan4 = new Date(d.getFullYear(), 0, 4);
+  const jan4Day = jan4.getDay() || 7;
+  const weekNum = Math.ceil(((d.getTime() - jan4.getTime()) / 86400000 + jan4Day - 1) / 7);
+  return `${year}-W${weekNum.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Parse ISO week string to week range
+ * @param param - ISO week string like "2025-W08" or null for current week
+ */
+export function getWeekFromParam(param: string | null): { start: Date; end: Date } {
+  if (!param) {
+    return { start: getWeekStart(), end: getWeekEnd() };
+  }
+
+  const match = param.match(/(\d{4})-W(\d{2})/);
+  if (!match) {
+    return { start: getWeekStart(), end: getWeekEnd() };
+  }
+
+  const [, year, week] = match;
+  const yearNum = parseInt(year, 10);
+  const weekNum = parseInt(week, 10);
+
+  // Calculate week start from ISO week
+  const jan4 = new Date(yearNum, 0, 4);
+  const jan4Day = jan4.getDay() || 7;
+  const weekStart = new Date(jan4);
+  weekStart.setDate(jan4.getDate() - jan4Day + 1 + (weekNum - 1) * 7);
+  weekStart.setHours(0, 0, 0, 0);
+
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 6);
+  weekEnd.setHours(23, 59, 59, 999);
+
+  return { start: weekStart, end: weekEnd };
+}
+
+/**
+ * Format week range as display string
+ */
+export function formatWeekRange(weekStart: Date, weekEnd: Date): string {
+  const start = formatDate(weekStart);
+  const end = formatDate(weekEnd);
+  const startYear = weekStart.getFullYear();
+  const endYear = weekEnd.getFullYear();
+
+  if (startYear !== endYear) {
+    return `${start}, ${startYear} - ${end}, ${endYear}`;
+  }
+  return `${start} - ${end}`;
+}
