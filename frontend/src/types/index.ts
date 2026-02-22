@@ -114,6 +114,20 @@ export interface Project {
   updated_at: string;
 }
 
+export interface ClientSite {
+  id: string;
+  org: string;
+  client: string;
+  client_name: string;
+  name: string;
+  address?: string | null;
+  lat?: string | null;
+  lng?: string | null;
+  radius_m: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Task {
   id: string;
   org: string;
@@ -395,7 +409,7 @@ export interface ExceptionResolve {
 
 // Assignment Input Types
 export interface AssignmentCreateInput {
-  employee_id?: string;
+  employee: string;
   legal_entity: string;
   client: string;
   project: string;
@@ -406,10 +420,6 @@ export interface AssignmentCreateInput {
 }
 
 export interface AssignmentUpdateInput {
-  employee_id?: string;
-  legal_entity?: string;
-  client?: string;
-  project?: string;
   site?: string;
   policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
   start_date?: string;
@@ -446,4 +456,88 @@ export interface ApiError {
   code?: string;
   detail?: string;
   non_field_errors?: string[];
+}
+
+// ============================================================
+// HR Module Types
+// ============================================================
+
+// Staff Directory Types
+export interface StaffDirectoryFilters {
+  search?: string;
+  legal_entity?: string;
+  department?: string;
+  role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+  is_active?: boolean;
+}
+
+export interface StaffDirectoryEdit {
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  department?: string;
+  manager?: string;
+  role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+  primary_legal_entity?: string;
+  is_active?: boolean;
+}
+
+// Assignment Bulk Types
+export interface BulkAssignmentRequest {
+  employee_ids: string[];
+  client_id: string;
+  project_id: string;
+  site_id?: string;
+  work_area?: string;
+  start_date?: string;
+  end_date?: string;
+  policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+}
+
+export interface BulkAssignmentResponse {
+  created: string[];
+  failed?: Array<{ id: string; error: string }>;
+}
+
+// Assignment GPS Types - extends Assignment with GPS tracking fields
+export interface AssignmentWithGPS extends Assignment {
+  work_area?: string;
+  check_in_lat?: number;
+  check_in_lng?: number;
+  check_in_time?: string;
+}
+
+// User Provisioning Types
+export type ProvisioningStatus = 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
+
+export interface ProvisioningRequest {
+  id: string;
+  status: ProvisioningStatus;
+  requested_by: string;
+  requested_by_name: string;
+  employee_profile: string;
+  employee_name: string;
+  employee_email: string;
+  approved_by?: string;
+  approved_by_name?: string;
+  notes?: string;
+  approved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateUserRequest {
+  email: string;
+  first_name: string;
+  last_name: string;
+  department_id?: string;
+  legal_entity_id: string;
+  role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+  is_it_staff?: boolean;
+  notes?: string;
+}
+
+// Extended Employee Profile with IT staff flag
+export interface EmployeeProfileWithITStaff extends EmployeeProfile {
+  is_it_staff?: boolean;
 }
