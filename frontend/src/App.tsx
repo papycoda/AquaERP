@@ -8,16 +8,16 @@ import { Suspense, lazy } from 'react';
 
 // Components
 import { AppShell, ToastContainer } from './components/common';
-import { ProtectedRoute, ManagerRoute, HRRoute } from './routes';
+import { ProtectedRoute, ManagerRoute, ManagerOrAdminRoute, HRRoute } from './routes';
 
 // Pages
 import { LoginPage } from './pages/LoginPage';
 import {
   DashboardPage,
   ClockPage,
-  WorklogPage,
   TimesheetPage,
-  LeavePage
+  LeavePage,
+  NotificationsPage
 } from './pages/employee';
 import { ManagerDashboardPage } from './pages/manager';
 import { HRDashboardPage } from './pages/hr';
@@ -38,6 +38,8 @@ const HRWorkAssignmentsPageLazy = lazy(() => import('./pages/hr').then(m => ({ d
 const HRHolidaysPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRHolidaysPage })));
 const HRSettingsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRSettingsPage })));
 const HRReportsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRReportsPage })));
+const HRWeeklyReportPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWeeklyReportPage })));
+const HRUserApprovalsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRUserApprovalsPage })));
 
 // Create Query Client
 const queryClient = new QueryClient({
@@ -86,9 +88,9 @@ function App() {
                 {/* Employee Routes */}
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="clock" element={<ClockPage />} />
-                <Route path="worklog" element={<WorklogPage />} />
                 <Route path="timesheet" element={<TimesheetPage />} />
                 <Route path="leave" element={<LeavePage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
 
                 {/* Manager Routes */}
                 <Route
@@ -192,11 +194,11 @@ function App() {
                 <Route
                   path="hr/work/clients"
                   element={
-                    <HRRoute>
+                    <ManagerOrAdminRoute>
                       <Suspense fallback={<PageLoader />}>
                         <HRWorkClientsPageLazy />
                       </Suspense>
-                    </HRRoute>
+                    </ManagerOrAdminRoute>
                   }
                 />
                 <Route
@@ -245,6 +247,26 @@ function App() {
                     <HRRoute>
                       <Suspense fallback={<PageLoader />}>
                         <HRReportsPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/weekly-report"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRWeeklyReportPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/approvals"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRUserApprovalsPageLazy />
                       </Suspense>
                     </HRRoute>
                   }

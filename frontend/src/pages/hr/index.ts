@@ -9,3 +9,5 @@ export { HRWorkAssignmentsPage } from './HRWorkAssignmentsPage';
 export { HRHolidaysPage } from './HRHolidaysPage';
 export { HRSettingsPage } from './HRSettingsPage';
 export { HRReportsPage } from './HRReportsPage';
+export { HRWeeklyReportPage } from './HRWeeklyReportPage';
+export { HRUserApprovalsPage } from './HRUserApprovalsPage';
