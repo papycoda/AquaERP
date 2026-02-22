@@ -544,3 +544,145 @@ def test_bulk_create_assignments_as_admin():
         employee_id__in=[e.id for e in employees],
         project=project
     ).count() == 3
+
+
+@pytest.mark.django_db
+def test_hr_creates_active_user():
+    """Test that HR user creation results in ACTIVE status."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org HR Prov')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTHR')
+
+    # Create HR admin
+    admin = User.objects.create_user(
+        email='hrprov@test.com',
+        first_name='HR',
+        last_name='Admin',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = legal_entity
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.is_it_staff = False
+    admin_profile.save()
+
+    client.force_authenticate(user=admin)
+
+    response = client.post(
+        '/api/hr/provisioning/create/',
+        {
+            'email': 'newprovhr@test.com',
+            'first_name': 'New',
+            'last_name': 'User',
+            'legal_entity_id': str(legal_entity.id),
+            'role': 'EMPLOYEE'
+        },
+        format='json'
+    )
+
+    assert response.status_code == 201
+    assert response.data['status'] == 'ACTIVE'
+    assert response.data['employee_email'] == 'newprovhr@test.com'
+
+
+@pytest.mark.django_db
+def test_it_creates_pending_user():
+    """Test that IT user creation results in PENDING_HR status."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org IT Prov')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTIT')
+
+    # Create IT user
+    it_user = User.objects.create_user(
+        email='itprov@test.com',
+        first_name='IT',
+        last_name='User',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = legal_entity
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    client.force_authenticate(user=it_user)
+
+    response = client.post(
+        '/api/hr/provisioning/create/',
+        {
+            'email': 'newprovit@test.com',
+            'first_name': 'New',
+            'last_name': 'User',
+            'legal_entity_id': str(legal_entity.id),
+            'role': 'EMPLOYEE'
+        },
+        format='json'
+    )
+
+    assert response.status_code == 201
+    assert response.data['status'] == 'PENDING_HR'
+
+
+@pytest.mark.django_db
+def test_hr_can_approve_it_request():
+    """Test that HR admin can approve IT-created user."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Approve')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='APP')
+
+    # Create IT user
+    it_user = User.objects.create_user(
+        email='itapprove@test.com',
+        first_name='IT',
+        last_name='User',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = legal_entity
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    # Create HR admin
+    hr_admin = User.objects.create_user(
+        email='hrapprove@test.com',
+        first_name='HR',
+        last_name='Admin',
+        password='admin123'
+    )
+    hr_profile = EmployeeProfile.objects.get(user=hr_admin)
+    hr_profile.org = org
+    hr_profile.primary_legal_entity = legal_entity
+    hr_profile.role = EmployeeProfile.Role.ADMIN
+    hr_profile.save()
+
+    client.force_authenticate(user=it_user)
+    create_response = client.post(
+        '/api/hr/provisioning/create/',
+        {
+            'email': 'newapprove@test.com',
+            'first_name': 'New',
+            'last_name': 'User',
+            'legal_entity_id': str(legal_entity.id),
+            'role': 'EMPLOYEE'
+        },
+        format='json'
+    )
+    provisioning_id = create_response.data['id']
+
+    # HR approves
+    client.force_authenticate(user=hr_admin)
+    approve_response = client.post(
+        f'/api/hr/provisioning/{provisioning_id}/approve/',
+        {},
+        format='json'
+    )
+
+    assert approve_response.status_code == 200
+    assert approve_response.data['status'] == 'ACTIVE'

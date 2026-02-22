@@ -152,3 +152,27 @@ class IsITStaff(permissions.BasePermission):
             return False
 
         return getattr(employee, 'is_it_staff', False)
+
+
+class IsITStaffOrManagerOrAdmin(permissions.BasePermission):
+    """
+    Permission to allow access if user is:
+    - IT staff (is_it_staff=True), OR
+    - Manager or Admin role
+
+    Used for user provisioning workflow where both IT and HR can create users.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        employee = get_fresh_employee_profile(request.user)
+        if not employee:
+            return False
+
+        # Check for IT staff flag OR manager/admin role
+        is_it = getattr(employee, 'is_it_staff', False)
+        is_manager_or_admin = employee.role in [employee.Role.MANAGER, employee.Role.ADMIN]
+
+        return is_it or is_manager_or_admin

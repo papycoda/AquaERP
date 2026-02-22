@@ -3,13 +3,14 @@ from datetime import datetime
 
 from rest_framework import generics, status
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 from drf_spectacular.utils import extend_schema
 from decimal import Decimal
 from django.db.models import Q, Sum
+from django.contrib.auth import get_user_model
 
 from core.models import EmployeeProfile, LegalEntity, Assignment
-from core.permissions import IsOrgAdmin, IsManagerOrAdmin
+from core.permissions import IsOrgAdmin, IsManagerOrAdmin, IsITStaffOrManagerOrAdmin, get_fresh_employee_profile
 from core.serializers import EmployeeProfileSerializer, LegalEntitySerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
@@ -26,6 +27,9 @@ from .serializers import (
     HREndAssignmentSerializer,
     HRAssignmentBulkCreateSerializer,
     HRAssignmentBulkResponseSerializer,
+    UserProvisioningSerializer,
+    CreateUserRequestSerializer,
+    ProvisioningApproveSerializer,
 )
 
 
@@ -662,3 +666,239 @@ class HRAssignmentBulkCreateView(generics.GenericAPIView):
             response_serializer.data,
             status=status.HTTP_201_CREATED
         )
+
+
+class ProvisioningCreateView(generics.GenericAPIView):
+    """
+    Create a new user provisioning request (HR/IT staff).
+    - HR users: Creates active user directly
+    - IT users: Creates pending user requiring HR approval
+    """
+    permission_classes = [IsAuthenticated, IsITStaffOrManagerOrAdmin]
+    serializer_class = CreateUserRequestSerializer
+
+    @extend_schema(
+        summary='Create user provisioning request',
+        description='Create a new user (HR creates active, IT creates pending approval)',
+        responses={201: UserProvisioningSerializer}
+    )
+    def post(self, request, *args, **kwargs):
+        """Create user and provisioning record."""
+        import secrets
+        from audit.services import log_action
+        from django.utils import timezone
+        from hr.models import UserProvisioning
+        from core.models import LegalEntity, Department
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+        requester = get_fresh_employee_profile(request.user)
+        org = requester.org
+
+        # Determine status based on requester role
+        is_it = requester.is_it_staff
+
+        # Create User with random password (user will set via email link)
+        User = get_user_model()
+        random_password = secrets.token_urlsafe(16)
+        user = User.objects.create_user(
+            email=data['email'],
+            first_name=data['first_name'],
+            last_name=data['last_name'],
+            password=random_password
+        )
+
+        # EmployeeProfile is auto-created by signal, get it and update
+        legal_entity = LegalEntity.objects.get(id=data['legal_entity_id'])
+        department = None
+        if data.get('department_id'):
+            department = Department.objects.get(id=data['department_id'])
+
+        employee_profile = EmployeeProfile.objects.get(user=user)
+        employee_profile.org = org
+        employee_profile.primary_legal_entity = legal_entity
+        employee_profile.department = department
+        employee_profile.role = data.get('role', EmployeeProfile.Role.EMPLOYEE)
+        employee_profile.is_it_staff = data.get('is_it_staff', False)
+        employee_profile.is_active = is_it is False  # Active immediately for HR, pending for IT
+        employee_profile.save()
+
+        # Determine provisioning status
+        if is_it:
+            provisioning_status = UserProvisioning.Status.PENDING_HR
+        else:
+            provisioning_status = UserProvisioning.Status.ACTIVE
+
+        # Create provisioning record
+        provisioning = UserProvisioning.objects.create(
+            org=org,
+            requested_by=requester,
+            employee_profile=employee_profile,
+            status=provisioning_status,
+            notes=data.get('notes', ''),
+            approved_by=None if is_it else requester,
+            approved_at=timezone.now() if not is_it else None
+        )
+
+        # Audit log
+        log_action(
+            org=org,
+            actor=requester,
+            action='create_user_provisioning',
+            entity_type='UserProvisioning',
+            entity_id=provisioning.id,
+            before={},
+            after={
+                'email': user.email,
+                'role': employee_profile.role,
+                'status': provisioning_status,
+                'created_by_it': is_it
+            }
+        )
+
+        response_serializer = UserProvisioningSerializer(provisioning)
+        return Response(
+            response_serializer.data,
+            status=status.HTTP_201_CREATED
+        )
+
+
+class ProvisioningPendingListView(generics.ListAPIView):
+    """
+    List pending provisioning requests for HR approval.
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = UserProvisioningSerializer
+
+    @extend_schema(
+        summary='List pending provisioning requests',
+        description='List all pending HR approval requests'
+    )
+    def get_queryset(self):
+        employee = self.request.user.employee_profile
+        from hr.models import UserProvisioning
+
+        return UserProvisioning.objects.filter(
+            org=employee.org,
+            status=UserProvisioning.Status.PENDING_HR
+        ).select_related(
+            'requested_by__user',
+            'employee_profile__user'
+        ).order_by('-created_at')
+
+
+class ProvisioningApproveView(generics.GenericAPIView):
+    """
+    Approve a provisioning request (HR Admin only).
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = ProvisioningApproveSerializer
+
+    @extend_schema(
+        summary='Approve provisioning request',
+        description='Approve a pending user provisioning request'
+    )
+    def post(self, request, id):
+        """Approve a provisioning request."""
+        from audit.services import log_action
+        from django.utils import timezone
+        from hr.models import UserProvisioning
+
+        hr_employee = request.user.employee_profile
+
+        try:
+            provisioning = UserProvisioning.objects.get(
+                id=id,
+                org=hr_employee.org,
+                status=UserProvisioning.Status.PENDING_HR
+            )
+        except UserProvisioning.DoesNotExist:
+            return Response(
+                {'error': 'Pending provisioning request not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Update status
+        provisioning.status = UserProvisioning.Status.ACTIVE
+        provisioning.approved_by = hr_employee
+        provisioning.approved_at = timezone.now()
+        provisioning.save()
+
+        # Activate employee
+        provisioning.employee_profile.is_active = True
+        provisioning.employee_profile.save()
+
+        # Audit log
+        log_action(
+            org=hr_employee.org,
+            actor=hr_employee,
+            action='approve_user_provisioning',
+            entity_type='UserProvisioning',
+            entity_id=provisioning.id,
+            before={'status': UserProvisioning.Status.PENDING_HR},
+            after={'status': UserProvisioning.Status.ACTIVE}
+        )
+
+        response_serializer = UserProvisioningSerializer(provisioning)
+        return Response(response_serializer.data)
+
+
+class ProvisioningRejectView(generics.GenericAPIView):
+    """
+    Reject a provisioning request (HR Admin only).
+    """
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = ProvisioningApproveSerializer
+
+    @extend_schema(
+        summary='Reject provisioning request',
+        description='Reject a pending user provisioning request'
+    )
+    def post(self, request, id):
+        """Reject a provisioning request."""
+        from audit.services import log_action
+        from django.utils import timezone
+        from hr.models import UserProvisioning
+
+        hr_employee = request.user.employee_profile
+
+        try:
+            provisioning = UserProvisioning.objects.get(
+                id=id,
+                org=hr_employee.org,
+                status=UserProvisioning.Status.PENDING_HR
+            )
+        except UserProvisioning.DoesNotExist:
+            return Response(
+                {'error': 'Pending provisioning request not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Update status
+        old_status = provisioning.status
+        provisioning.status = UserProvisioning.Status.REJECTED
+        provisioning.notes += f"\n\nRejection reason: {serializer.validated_data.get('notes', 'No reason provided')}"
+        provisioning.save()
+
+        # Deactivate employee
+        provisioning.employee_profile.is_active = False
+        provisioning.employee_profile.save()
+
+        # Audit log
+        log_action(
+            org=hr_employee.org,
+            actor=hr_employee,
+            action='reject_user_provisioning',
+            entity_type='UserProvisioning',
+            entity_id=provisioning.id,
+            before={'status': old_status},
+            after={'status': UserProvisioning.Status.REJECTED}
+        )
+
+        response_serializer = UserProvisioningSerializer(provisioning)
+        return Response(response_serializer.data)
