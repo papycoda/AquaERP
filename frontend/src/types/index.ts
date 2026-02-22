@@ -5,6 +5,7 @@ export interface User {
   first_name: string;
   last_name: string;
   full_name?: string;
+  birth_date?: string | null;
   is_active: boolean;
 }
 
@@ -25,6 +26,11 @@ export interface EmployeeProfile {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  onboarding_status?: 'PENDING' | 'IN_PROGRESS' | 'COMPLETE';
+  exit_date?: string | null;
+  exit_reason?: string | null;
+  property_retrieved?: boolean | null;
+  property_notes?: string | null;
 }
 
 export interface LegalEntity {
@@ -75,11 +81,14 @@ export interface ManagerTeamStatus {
 }
 
 // Assignment Types
+export type AssignmentStatus = 'ACTIVE' | 'ENDED' | 'SCHEDULED';
+
 export interface Assignment {
   id: string;
   org: string;
   employee?: string;
   employee_name?: string;
+  employee_email?: string;
   legal_entity: string;
   legal_entity_name?: string;
   client: string;
@@ -92,6 +101,12 @@ export interface Assignment {
   start_date?: string;
   end_date?: string;
   is_active: boolean;
+  status?: AssignmentStatus;
+  duration_days?: number;
+  work_area?: string;
+  check_in_lat?: number;
+  check_in_lng?: number;
+  check_in_time?: string;
   created_at: string;
   updated_at: string;
 }
@@ -102,6 +117,14 @@ export interface Client {
   name: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ClientCreateInput {
+  name: string;
+}
+
+export interface ClientUpdateInput {
+  name?: string;
 }
 
 export interface Project {
@@ -128,6 +151,24 @@ export interface ClientSite {
   updated_at: string;
 }
 
+export interface ClientSiteCreateInput {
+  client_id: string;
+  name: string;
+  address?: string | null;
+  lat?: string | null;
+  lng?: string | null;
+  radius_m?: number;
+}
+
+export interface ClientSiteUpdateInput {
+  client_id?: string;
+  name?: string;
+  address?: string | null;
+  lat?: string | null;
+  lng?: string | null;
+  radius_m?: number;
+}
+
 export interface Task {
   id: string;
   org: string;
@@ -149,26 +190,26 @@ export interface AttendanceEvent {
   assignment_details?: Assignment;
   type: AttendanceEventType;
   server_ts: string;
-  client_ts?: string;
-  lat?: number;
-  lng?: number;
-  accuracy_m?: number;
+  client_ts?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
   device_id: string;
-  ip?: string;
-  user_agent?: string;
+  ip?: string | null;
+  user_agent?: string | null;
   status: AttendanceEventStatus;
 }
 
 export interface AttendanceEventCreate {
   assignment_id: string;
   type: AttendanceEventType;
-  client_ts?: string;
-  lat?: number;
-  lng?: number;
-  accuracy_m?: number;
+  client_ts?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy_m?: number | null;
   device_id: string;
-  ip?: string;
-  user_agent?: string;
+  ip?: string | null;
+  user_agent?: string | null;
 }
 
 export interface AttendanceEventResponse {
@@ -194,51 +235,6 @@ export interface AttendanceWeek {
   days: AttendanceDay[];
 }
 
-// Worklog Types
-export interface WorkLogEntry {
-  id: string;
-  org: string;
-  employee: string;
-  assignment: string;
-  date: string;
-  project: string;
-  project_name?: string;
-  project_details?: {
-    id: string;
-    name: string;
-  };
-  task_id?: string;
-  task?: string;
-  task_details?: {
-    id: string;
-    name: string;
-  };
-  minutes: number;
-  note?: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WorkLogEntryCreate {
-  assignment_id: string;
-  project_id: string;
-  date: string;
-  task_id?: string;
-  minutes: number;
-  note?: string;
-}
-
-export interface WorkLogDay {
-  date: string;
-  total_minutes: number;
-  entries: WorkLogEntry[];
-}
-
-export interface WorkLogWeek {
-  week_start: string;
-  days: WorkLogDay[];
-}
-
 // Timesheet Types
 export type TimesheetStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 
@@ -250,7 +246,6 @@ export interface Timesheet {
   week_start: string;
   week_end?: string;
   total_attendance_minutes: number;
-  total_worklog_minutes: number;
   expected_minutes: number;
   extra_minutes: number;
   status: TimesheetStatus;
@@ -260,12 +255,10 @@ export interface Timesheet {
   approved_by?: string;
   approved_by_name?: string;
   rejection_reason?: string;
-  days?: Array<{
-    id: string;
+  daily_breakdown?: Array<{
     date: string;
     attendance_minutes: number;
     break_minutes: number;
-    worklog_minutes: number;
     flags_count: number;
   }>;
   created_at?: string;
@@ -357,7 +350,6 @@ export interface HolidayImpact {
   holiday_days: number;
   holidays: Holiday[];
   attendance_events_on_holidays: number;
-  worklog_entries_on_holidays: number;
   approved_leave_requests_overlapping: number;
   pending_leave_requests_overlapping: number;
   impacted_employees: number;
@@ -367,19 +359,11 @@ export interface HolidayImpact {
 export type ExceptionStatus = 'OPEN' | 'RESOLVED';
 export type ExceptionSeverity = 'LOW' | 'MEDIUM' | 'HIGH';
 export type ExceptionCode =
-  | 'GPS_MISSING'
-  | 'GPS_POOR_ACCURACY'
-  | 'DEVICE_CHANGED'
-  | 'OVERLAPPING_SESSION'
-  | 'OUTSIDE_GEOFENCE'
+  | 'GPS_ISSUE'
+  | 'SUSPICIOUS_ACTIVITY'
+  | 'SESSION_ERROR'
+  | 'GEOFENCE_VIOLATION'
   | 'MISSING_CLOCK_OUT'
-  | 'WORKLOG_GT_ATTENDANCE'
-  | 'OUT_WITHOUT_IN'
-  | 'BREAK_END_WITHOUT_START'
-  | 'BREAK_OVERLAP'
-  | 'BURST_EVENTS'
-  | 'OFFLINE_CLOCK'
-  | 'OFFLINE_SYNC_BURST';
 
 export interface ExceptionFlag {
   id: string;
@@ -414,16 +398,19 @@ export interface AssignmentCreateInput {
   client: string;
   project: string;
   site?: string;
-  policy: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
+  work_area?: string;
+  policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
   start_date?: string;
   end_date?: string;
 }
 
 export interface AssignmentUpdateInput {
-  site?: string;
   policy?: 'CAPTURE_ONLY' | 'STRICT_SITE' | 'ADHOC';
   start_date?: string;
   end_date?: string;
+  is_active?: boolean;
+  site?: string;
+  work_area?: string;
 }
 
 // Assignment End Input
@@ -507,15 +494,15 @@ export interface AssignmentWithGPS extends Assignment {
   check_in_time?: string;
 }
 
-// User Provisioning Types
-export type ProvisioningStatus = 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
+// User Approval Types (simplified names, backend uses "provisioning")
+export type ApprovalStatus = 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
 
-export interface ProvisioningRequest {
+export interface ApprovalRequest {
   id: string;
-  status: ProvisioningStatus;
-  requested_by: string;
+  status: ApprovalStatus;
+  requested_by?: string;
   requested_by_name: string;
-  employee_profile: string;
+  employee_profile?: string;
   employee_name: string;
   employee_email: string;
   approved_by?: string;
@@ -523,21 +510,27 @@ export interface ProvisioningRequest {
   notes?: string;
   approved_at?: string;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
 }
 
-export interface CreateUserRequest {
-  email: string;
-  first_name: string;
-  last_name: string;
-  department_id?: string;
-  legal_entity_id: string;
-  role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
-  is_it_staff?: boolean;
-  notes?: string;
-}
+// Legacy aliases (backend uses "provisioning")
+export type ProvisioningStatus = ApprovalStatus;
+export type ProvisioningRequest = ApprovalRequest;
 
 // Extended Employee Profile with IT staff flag
 export interface EmployeeProfileWithITStaff extends EmployeeProfile {
   is_it_staff?: boolean;
+}
+
+// ============================================================
+// Weekly Report Types
+// ============================================================
+
+export interface WeeklyFlight {
+  id?: string;
+  week_start: string;
+  employee_id: string;
+  employee_name: string;
+  destination: string;
+  cost: number;
 }
