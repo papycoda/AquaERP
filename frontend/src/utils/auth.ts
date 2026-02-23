@@ -13,6 +13,7 @@ export interface StoredUser {
   employee_profile: {
     id: string;
     role: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+    is_it_staff?: boolean;
   };
 }
 
@@ -107,4 +108,21 @@ export function isAdmin(): boolean {
 export function isManagerOrAdmin(): boolean {
   const role = getUserRole();
   return role === 'MANAGER' || role === 'ADMIN';
+}
+
+/**
+ * Check if user is IT staff
+ * Note: This checks the stored user data. For fresh data, use the API.
+ */
+export function isITStaff(): boolean {
+  const user = getUser();
+  return (user as any)?.employee_profile?.is_it_staff === true;
+}
+
+/**
+ * Check if user is IT staff or Admin
+ * Used for user provisioning workflow
+ */
+export function isITStaffOrAdmin(): boolean {
+  return isITStaff() || isAdmin();
 }

@@ -3,7 +3,7 @@
  */
 
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { getUser } from '../../utils/auth';
+import { getUser, isITStaff } from '../../utils/auth';
 import { useLogout } from '../../hooks';
 import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { NotificationBell } from './NotificationBell';
@@ -13,6 +13,7 @@ interface NavItem {
   label: string;
   icon: React.ReactNode;
   requiresRole?: 'MANAGER' | 'ADMIN';
+  requiresITStaffOrAdmin?: boolean;
 }
 
 // SVG Icons
@@ -66,6 +67,11 @@ const Icons = {
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
     </svg>
+  ),
+  users: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+    </svg>
   )
 };
 
@@ -83,7 +89,8 @@ const managerNav: NavItem[] = [
 
 const hrNav: NavItem[] = [
   { to: '/app/hr', label: 'HR Admin', icon: Icons.hr, requiresRole: 'ADMIN' },
-  { to: '/app/hr/weekly-report', label: 'Weekly Report', icon: Icons.timesheet, requiresRole: 'ADMIN' }
+  { to: '/app/hr/weekly-report', label: 'Weekly Report', icon: Icons.timesheet, requiresRole: 'ADMIN' },
+  { to: '/app/hr/approvals', label: 'User Approvals', icon: Icons.users, requiresITStaffOrAdmin: true }
 ];
 
 export function AppShell() {
@@ -93,8 +100,12 @@ export function AppShell() {
   const user = getUser();
   const { failedCount, failedEvents, discardFailedEvent } = useOfflineQueue();
   const role = user?.employee_profile?.role;
+  const itStaff = isITStaff();
 
   const visibleNav = [...employeeNav, ...managerNav, ...hrNav].filter((item) => {
+    if (item.requiresITStaffOrAdmin) {
+      return itStaff || role === 'ADMIN';
+    }
     if (!item.requiresRole) return true;
     return role === item.requiresRole;
   });
@@ -164,7 +175,7 @@ export function AppShell() {
                 {user?.first_name} {user?.last_name}
               </p>
               <p className="text-xs text-slate-400">
-                {role === 'MANAGER' ? 'Manager' : role === 'ADMIN' ? 'HR Admin' : 'Employee'}
+                {role === 'MANAGER' ? 'Manager' : role === 'ADMIN' ? 'HR Admin' : itStaff ? 'IT Staff' : 'Employee'}
               </p>
             </div>
           </div>
@@ -214,7 +225,7 @@ export function AppShell() {
                 </div>
                 <div className="hidden lg:block">
                   <p className="text-sm font-medium text-slate-900">{user?.first_name} {user?.last_name}</p>
-                  <p className="text-xs text-slate-500">{role === 'MANAGER' ? 'Manager' : role === 'ADMIN' ? 'HR Admin' : 'Employee'}</p>
+                  <p className="text-xs text-slate-500">{role === 'MANAGER' ? 'Manager' : role === 'ADMIN' ? 'HR Admin' : itStaff ? 'IT Staff' : 'Employee'}</p>
                 </div>
               </div>
             </div>

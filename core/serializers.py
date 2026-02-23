@@ -68,7 +68,7 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'org', 'user', 'user_id', 'primary_legal_entity', 'legal_entity_name',
             'department', 'department_name', 'manager', 'manager_name', 'role',
-            'is_active', 'onboarding_status', 'exit_date', 'exit_reason',
+            'is_it_staff', 'is_active', 'onboarding_status', 'exit_date', 'exit_reason',
             'property_retrieved', 'property_notes', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']

@@ -8,7 +8,7 @@ import { Suspense, lazy } from 'react';
 
 // Components
 import { AppShell, ToastContainer } from './components/common';
-import { ProtectedRoute, ManagerRoute, ManagerOrAdminRoute, HRRoute } from './routes';
+import { ProtectedRoute, ManagerRoute, ManagerOrAdminRoute, HRRoute, ITStaffRoute } from './routes';
 
 // Pages
 import { LoginPage } from './pages/LoginPage';
@@ -264,11 +264,11 @@ function App() {
                 <Route
                   path="hr/approvals"
                   element={
-                    <HRRoute>
+                    <ITStaffRoute>
                       <Suspense fallback={<PageLoader />}>
                         <HRUserApprovalsPageLazy />
                       </Suspense>
-                    </HRRoute>
+                    </ITStaffRoute>
                   }
                 />
               </Route>
