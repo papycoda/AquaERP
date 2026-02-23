@@ -103,6 +103,7 @@ export function HRPeoplePage() {
           role: selected.role,
           primary_legal_entity: selected.primary_legal_entity,
           manager: selected.manager || null,
+          is_it_staff: selected.is_it_staff || false,
           is_active: selected.is_active
         }
       });
