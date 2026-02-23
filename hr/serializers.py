@@ -31,8 +31,9 @@ class HRPeopleSerializer(serializers.ModelSerializer):
             'id', 'user', 'user_id', 'first_name', 'last_name', 'email', 'full_name',
             'employee_id', 'department', 'department_name', 'primary_legal_entity',
             'legal_entity_name', 'manager', 'manager_id', 'manager_name', 'role',
-            'is_active', 'status', 'avatar_url', 'onboarding_status', 'exit_date',
-            'exit_reason', 'property_retrieved', 'property_notes', 'created_at', 'updated_at'
+            'is_it_staff', 'is_active', 'status', 'avatar_url', 'onboarding_status',
+            'exit_date', 'exit_reason', 'property_retrieved', 'property_notes',
+            'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
