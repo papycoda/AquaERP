@@ -59,7 +59,7 @@ class HRPeopleUpdateSerializer(serializers.ModelSerializer):
         model = EmployeeProfile
         fields = [
             'first_name', 'last_name', 'email', 'department', 'manager',
-            'role', 'is_active'
+            'role', 'is_it_staff', 'is_active'
         ]
 
     def update(self, instance, validated_data):

@@ -286,6 +286,17 @@ export function HRPeoplePage() {
               ]}
               disabled={!canUpdate}
             />
+
+            <label className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={selected.is_it_staff || false}
+                onChange={(e) => setSelected({ ...selected, is_it_staff: e.target.checked })}
+                disabled={!canUpdate}
+                className="w-4 h-4 text-teal-600 rounded focus:ring-teal-500"
+              />
+              <span className="text-sm font-medium text-gray-700">IT Staff</span>
+            </label>
           </div>
         ) : null}
       </Drawer>

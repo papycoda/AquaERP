@@ -23,6 +23,7 @@ export interface EmployeeProfile {
   manager?: string | null;
   manager_name?: string | null;
   role: UserRole;
+  is_it_staff?: boolean;
   is_active: boolean;
   created_at: string;
   updated_at: string;
