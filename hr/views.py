@@ -6,12 +6,12 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from decimal import Decimal
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.contrib.auth import get_user_model
 
 from core.models import EmployeeProfile, LegalEntity, Assignment
 from core.permissions import IsOrgAdmin, IsManagerOrAdmin, IsITStaffOrManagerOrAdmin, get_fresh_employee_profile
-from core.serializers import EmployeeProfileSerializer, LegalEntitySerializer
+from core.serializers import LegalEntitySerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
 from hr.models import UserProvisioning, WeeklyFlight

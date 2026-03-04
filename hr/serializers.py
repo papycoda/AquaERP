@@ -1,10 +1,10 @@
 """Serializers for HR module."""
 from rest_framework import serializers
 from decimal import Decimal
-from django.db.models import Sum, Q
+from django.db.models import Sum
 from django.utils import timezone
 from core.models import EmployeeProfile
-from core.serializers import EmployeeProfileSerializer, UserSerializer
+from core.serializers import UserSerializer
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer
 
