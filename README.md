@@ -6,7 +6,7 @@ A comprehensive Django/DRF backend for a consulting workforce-operations MVP wit
 
 This system provides:
 - **Attendance Tracking**: Clock in/out with GPS validation and geofencing
-- **Work Logs**: Manual time entry against projects and tasks
+- **Attendance-Derived Time Accounting**: Timesheets compile from attendance sessions and breaks
 - **Timesheets**: Weekly timesheet workflow with submission, approval, and rejection
 - **Leave Management**: Leave requests with working day computation and balance tracking
 - **Exception Flagging**: Soft enforcement system for suspicious activity patterns
@@ -223,28 +223,10 @@ curl -X GET "http://localhost:8000/api/attendance/week/?week_start=2025-01-13" \
   -H "Authorization: Token <token>"
 ```
 
-### Work Logs
+### Time Tracking
 
-**Create Work Log**:
-```bash
-curl -X POST http://localhost:8000/api/worklogs/ \
-  -H "Authorization: Token <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "assignment_id": "assignment-uuid",
-    "date": "2025-01-15",
-    "project_id": "project-uuid",
-    "task_id": "task-uuid",
-    "minutes": 120,
-    "note": "Completed feature X"
-  }'
-```
-
-**Get Weekly Work Logs**:
-```bash
-curl -X GET "http://localhost:8000/api/worklogs/week/?week_start=2025-01-13" \
-  -H "Authorization: Token <token>"
-```
+Work log APIs were removed as part of simplification. Weekly timesheets are computed
+from attendance sessions and breaks.
 
 ### Timesheets
 
@@ -413,13 +395,6 @@ workops/
 │   ├── urls.py
 │   ├── services.py
 │   └── admin.py
-├── worklogs/          # Manual work logs
-│   ├── models.py
-│   ├── serializers.py
-│   ├── views.py
-│   ├── urls.py
-│   ├── services.py
-│   └── admin.py
 ├── timesheets/        # Weekly timesheets
 │   ├── models.py
 │   ├── serializers.py
@@ -470,10 +445,6 @@ workops/
 - `GET /api/attendance/day/` - Daily attendance summary
 - `GET /api/attendance/week/` - Weekly attendance summary
 
-### Work Logs
-- `POST /api/worklogs/` - Create work log
-- `GET /api/worklogs/week/` - Weekly work logs
-
 ### Timesheets
 - `GET /api/timesheets/current/` - Get current timesheet
 - `GET /api/timesheets/<id>/` - Get timesheet details
@@ -500,19 +471,13 @@ workops/
 
 ## Exception Codes
 
-The system flags various exceptions with severity levels:
+The system flags exceptions with consolidated codes:
 
-- **GPS_MISSING** (MEDIUM) - No GPS coordinates provided
-- **GPS_POOR_ACCURACY** (MEDIUM) - GPS accuracy > 100m
-- **DEVICE_CHANGED** (HIGH) - Device ID changed from previous events
-- **OVERLAPPING_SESSION** (HIGH) - Clock IN without previous clock OUT
-- **OUT_WITHOUT_IN** (MEDIUM) - Clock OUT without an open session
-- **BREAK_END_WITHOUT_START** (LOW) - Break end without an active break
-- **OUTSIDE_GEOFENCE** (HIGH) - Clock outside site geofence (STRICT_SITE policy)
-- **OFFLINE_CLOCK** (MEDIUM) - Client timestamp > 6 hours behind server
-- **BURST_EVENTS** (MEDIUM) - 8+ events within 2 minutes
-- **MISSING_CLOCK_OUT** (HIGH) - IN event without matching OUT
-- **WORKLOG_GT_ATTENDANCE** (MEDIUM) - Worklog minutes exceed attendance
+- **GPS_ISSUE** (MEDIUM) - Missing coordinates or poor GPS accuracy
+- **SUSPICIOUS_ACTIVITY** (HIGH) - Device changes, offline clocking, or burst events
+- **SESSION_ERROR** (HIGH) - Invalid attendance session transitions
+- **GEOFENCE_VIOLATION** (HIGH) - Clock event outside assigned site geofence
+- **MISSING_CLOCK_OUT** (HIGH) - IN event without matching OUT in day computation
 
 ## Permissions
 

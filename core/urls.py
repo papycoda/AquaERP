@@ -7,6 +7,7 @@ router = DefaultRouter()
 # Auth endpoints
 urlpatterns = [
     path('auth/login/', views.AuthLoginView.as_view(), name='auth_login'),
+    path('auth/set-password/', views.AuthSetPasswordView.as_view(), name='auth_set_password'),
     path('auth/logout/', views.AuthLogoutView.as_view(), name='auth_logout'),
     path('auth/me/', views.CurrentUserView.as_view(), name='auth_me'),
     path('me/', views.CurrentUserView.as_view(), name='current_user'),

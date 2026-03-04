@@ -62,12 +62,12 @@ export function ManagerExceptionsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Exceptions</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Exceptions</h1>
         <p className="text-gray-500">Review and resolve flagged attendance events</p>
       </div>
 
       <Card>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Select
             label="Filter by Severity"
             value={severityFilter}
@@ -104,9 +104,9 @@ export function ManagerExceptionsPage() {
                   exceptionItem.severity === 'HIGH' ? '#dc2626' : exceptionItem.severity === 'MEDIUM' ? '#f97316' : '#fbbf24'
               }}
             >
-              <div className="mb-3 flex items-start justify-between">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <div className="mb-1 flex items-center gap-2">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold">{exceptionItem.employee_name || 'Employee'}</h3>
                     <SeverityBadge severity={exceptionItem.severity} />
                   </div>
@@ -120,8 +120,8 @@ export function ManagerExceptionsPage() {
                 {exceptionItem.note ? <p className="mt-1 text-sm text-gray-600">{exceptionItem.note}</p> : null}
               </div>
 
-              <div className="flex justify-end">
-                <Button size="sm" onClick={() => handleResolveClick(exceptionItem)} disabled={resolveException.isPending}>
+              <div className="flex justify-stretch sm:justify-end">
+                <Button size="sm" onClick={() => handleResolveClick(exceptionItem)} disabled={resolveException.isPending} className="w-full sm:w-auto">
                   Resolve
                 </Button>
               </div>

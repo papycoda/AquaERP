@@ -41,6 +41,8 @@ urlpatterns = [
     # User Provisioning (HR + IT workflow)
     path('provisioning/create/', views.ProvisioningCreateView.as_view(), name='hr_provisioning_create'),
     path('provisioning/pending/', views.ProvisioningPendingListView.as_view(), name='hr_provisioning_pending'),
+    path('provisioning/my-requests/', views.ProvisioningMyRequestsView.as_view(), name='hr_provisioning_my_requests'),
+    path('provisioning/<uuid:id>/resend-invite/', views.ProvisioningResendInviteView.as_view(), name='hr_provisioning_resend_invite'),
     path('provisioning/<uuid:id>/approve/', views.ProvisioningApproveView.as_view(), name='hr_provisioning_approve'),
     path('provisioning/<uuid:id>/reject/', views.ProvisioningRejectView.as_view(), name='hr_provisioning_reject'),
 ]

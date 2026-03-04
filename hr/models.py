@@ -1,5 +1,6 @@
 """Models for HR module."""
 from django.db import models
+from django.conf import settings
 import uuid
 from core.models import EmployeeProfile, Org
 
@@ -82,3 +83,39 @@ class UserProvisioning(models.Model):
         db_table = 'user_provisioning'
         verbose_name = 'User Provisioning'
         verbose_name_plural = 'User Provisioning'
+
+
+class UserInviteToken(models.Model):
+    """One-time token used for password setup invite flow."""
+
+    class Purpose(models.TextChoices):
+        SET_PASSWORD = 'SET_PASSWORD', 'Set Password'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='invite_tokens'
+    )
+    created_by = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_invite_tokens'
+    )
+    purpose = models.CharField(max_length=30, choices=Purpose.choices, default=Purpose.SET_PASSWORD)
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'user_invite_tokens'
+        verbose_name = 'User Invite Token'
+        verbose_name_plural = 'User Invite Tokens'
+        indexes = [
+            models.Index(fields=['user', 'purpose'], name='user_invite_user_id_df4e8f_idx'),
+            models.Index(fields=['expires_at'], name='user_invite_expires_66da62_idx'),
+            models.Index(fields=['used_at'], name='user_invite_used_at_c3d2e1_idx'),
+        ]

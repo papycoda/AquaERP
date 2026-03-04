@@ -237,8 +237,8 @@ ${flightsSummary}`);
 
   if (isLoading) {
     return (
-      <div className="space-y-6 p-6">
-        <h1 className="text-2xl font-bold">Weekly HR Report</h1>
+      <div className="space-y-6 p-4 sm:p-6">
+        <h1 className="text-xl font-bold sm:text-2xl">Weekly HR Report</h1>
         <Skeleton className="h-20 w-full" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-40 w-full" />
@@ -248,28 +248,32 @@ ${flightsSummary}`);
 
   if (!reportData) {
     return (
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         <p className="text-gray-500">Unable to load report data.</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 p-6 print:p-0">
+    <div className="space-y-6 p-4 sm:p-6 print:p-0">
       {/* Header */}
-      <div className="flex items-center justify-between print:hidden">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
-          <h1 className="text-2xl font-bold">Weekly HR Report</h1>
+          <h1 className="text-xl font-bold sm:text-2xl">Weekly HR Report</h1>
           <p className="text-gray-500">
             {formatDate(weekStart)} - {formatDate(weekEnd)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
           <Button variant="ghost" size="sm" onClick={goToPrevWeek}>{'<'}</Button>
           <Button variant="ghost" size="sm" onClick={goToThisWeek}>This Week</Button>
           <Button variant="ghost" size="sm" onClick={goToNextWeek}>{'>'}</Button>
-          <div className="relative ml-4" ref={generateMenuRef}>
-            <Button size="sm" onClick={() => setIsGenerateOpen((prev) => !prev)}>
+          <div className="relative ml-0 w-full sm:ml-2 sm:w-auto" ref={generateMenuRef}>
+            <Button
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => setIsGenerateOpen((prev) => !prev)}
+            >
               <span className="inline-flex items-center gap-1">
                 <span>Generate</span>
                 <svg
@@ -289,7 +293,7 @@ ${flightsSummary}`);
               </span>
             </Button>
             {isGenerateOpen ? (
-              <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border bg-white py-1 shadow-lg">
+              <div className="absolute left-0 right-0 z-10 mt-1 w-full min-w-[14rem] rounded-lg border bg-white py-1 shadow-lg sm:left-auto sm:right-0 sm:w-56">
                 <button onClick={handlePrint} className="block w-full px-4 py-2 text-left hover:bg-gray-50">
                   Print / Save as PDF
                 </button>
@@ -342,7 +346,7 @@ ${flightsSummary}`);
               {flights.map((flight) => (
                 <div
                   key={flight.id || `${flight.employee_id}-${flight.destination}`}
-                  className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2"
+                  className="flex flex-col gap-2 rounded-lg border border-gray-100 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
                     <p className="font-medium text-gray-900">
@@ -382,12 +386,12 @@ ${flightsSummary}`);
         <Card title={`New Hires This Week (${reportData.newHires.length})`}>
           <div className="space-y-2">
             {reportData.newHires.map(h => (
-              <div key={h.id} className="flex justify-between items-center py-2 border-b border-gray-100 last:border-0">
+              <div key={h.id} className="flex flex-col gap-2 border-b border-gray-100 py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{h.user?.full_name || h.id}</p>
                   <p className="text-sm text-gray-500">{h.user?.email || ''}</p>
                 </div>
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <p className="text-sm">Started: {formatDate(h.created_at!)}</p>
                   <p className="text-sm text-gray-500">
                     Onboarding: {h.onboarding_status || 'Pending'}
@@ -404,12 +408,12 @@ ${flightsSummary}`);
         <Card title={`Exits This Week (${reportData.exits.length})`}>
           <div className="space-y-2">
             {reportData.exits.map(e => (
-              <div key={e.id} className="flex justify-between items-center py-2 border-b border-gray-100 last:border-0">
+              <div key={e.id} className="flex flex-col gap-2 border-b border-gray-100 py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{e.user?.full_name || e.id}</p>
                   <p className="text-sm text-gray-500">{e.exit_reason || 'N/A'}</p>
                 </div>
-                <div className="text-right text-sm">
+                <div className="text-left text-sm sm:text-right">
                   <p>{formatDate(e.exit_date!)}</p>
                   <p className="text-gray-500">
                     Property: {e.property_retrieved ? 'Retrieved' : 'Pending'}

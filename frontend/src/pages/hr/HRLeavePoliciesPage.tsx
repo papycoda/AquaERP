@@ -8,7 +8,7 @@ export function HRLeavePoliciesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Leave Policies</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Leave Policies</h1>
         <p className="text-gray-500">Configure leave policy rules and defaults.</p>
       </div>
 

@@ -75,14 +75,14 @@ export function LeavePage() {
         ) : balances && balances.length > 0 ? (
           <div className="space-y-3">
             {balances.map((balance) => (
-              <div key={balance.id} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+              <div key={balance.id} className="flex flex-col gap-2 border-b border-gray-100 py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{balance.leave_type_name || balance.leave_type}</p>
                   <p className="text-sm text-gray-500">
                     Year: {balance.year}
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <p className="text-lg font-semibold text-green-600">{balance.balance_days} days</p>
                   <p className="text-xs text-gray-500">{balance.used_days} used, {balance.pending_days} pending</p>
                 </div>
@@ -100,7 +100,7 @@ export function LeavePage() {
           <div className="space-y-3">
             {pendingRequests.map((request) => (
               <div key={request.id} className="bg-white rounded-lg p-3">
-                <div className="flex items-start justify-between mb-2">
+                <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-medium">{request.leave_type_name || request.leave_type}</p>
                     <p className="text-sm text-gray-500">
@@ -131,7 +131,7 @@ export function LeavePage() {
           <div className="space-y-3">
             {pastRequests.map((request) => (
               <div key={request.id} className="py-2 border-b border-gray-100 last:border-0">
-                <div className="flex items-start justify-between mb-1">
+                <div className="mb-1 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-medium">{request.leave_type_name || request.leave_type}</p>
                     <p className="text-sm text-gray-500">

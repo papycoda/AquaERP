@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AlterField(
+        migrations.AddField(
             model_name='employeeprofile',
             name='property_retrieved',
             field=models.BooleanField(blank=True, help_text='Whether company property was retrieved upon exit', null=True),

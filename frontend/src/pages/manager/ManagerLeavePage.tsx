@@ -57,7 +57,7 @@ export function ManagerLeavePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Leave Requests</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Leave Requests</h1>
         <p className="text-gray-500">Review and approve or reject leave requests</p>
       </div>
 
@@ -71,7 +71,7 @@ export function ManagerLeavePage() {
           <div className="space-y-3">
             {pendingRequests.map((requestItem) => (
               <div key={requestItem.id} className="rounded-lg bg-white p-4">
-                <div className="mb-3 flex items-start justify-between">
+                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h3 className="font-semibold">{requestItem.employee_name || 'Employee'}</h3>
                     <p className="text-sm text-gray-500">{requestItem.leave_type_name || requestItem.leave_type}</p>
@@ -96,12 +96,13 @@ export function ManagerLeavePage() {
                   ) : null}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <Button
                     size="sm"
                     onClick={() => handleApprove(requestItem.id)}
                     disabled={approveRequest.isPending}
                     variant="success"
+                    className="w-full sm:w-auto"
                   >
                     Approve
                   </Button>
@@ -110,6 +111,7 @@ export function ManagerLeavePage() {
                     onClick={() => handleRejectClick(requestItem)}
                     disabled={rejectRequest.isPending}
                     variant="danger"
+                    className="w-full sm:w-auto"
                   >
                     Reject
                   </Button>
@@ -126,14 +128,14 @@ export function ManagerLeavePage() {
         <Card title="Past Decisions">
           <div className="space-y-3">
             {pastRequests.slice(0, 10).map((requestItem) => (
-              <div key={requestItem.id} className="flex items-center justify-between border-b border-gray-100 py-2 last:border-0">
+              <div key={requestItem.id} className="flex flex-col gap-2 border-b border-gray-100 py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex-1">
                   <p className="font-medium">{requestItem.employee_name || 'Employee'}</p>
-                  <p className="ml-3 text-sm text-gray-500">
+                  <p className="text-sm text-gray-500">
                     {requestItem.leave_type_name || requestItem.leave_type} - {formatDate(requestItem.start_date)}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <LeaveRequestStatusBadge status={requestItem.status as LeaveRequestStatus} />
                   {requestItem.rejection_reason ? (
                     <span className="text-sm text-red-600" title={requestItem.rejection_reason}>

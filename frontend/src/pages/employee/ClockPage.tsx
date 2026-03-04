@@ -219,7 +219,7 @@ export function ClockPage() {
       <Card className="text-center">
         <div className="py-8">
           <p className="text-slate-500 text-sm font-medium mb-2">Current Time</p>
-          <p className="text-5xl font-bold tracking-tighter text-slate-900 tabular-nums">
+          <p className="text-4xl font-bold tracking-tighter text-slate-900 tabular-nums sm:text-5xl">
             {currentTime.toLocaleTimeString('en-US', {
               hour: '2-digit',
               minute: '2-digit',
@@ -241,13 +241,13 @@ export function ClockPage() {
       {/* Clock In/Out Actions - Centered in Card */}
       <Card className="text-center">
         <h3 className="mb-6 font-semibold text-slate-900">Clock Actions</h3>
-        <div className="grid grid-cols-2 gap-4 max-w-md mx-auto">
+        <div className="mx-auto grid max-w-md grid-cols-1 gap-4 sm:grid-cols-2">
           <Button
             variant="primary"
             size="lg"
             disabled={!canClockIn || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('IN')}
-            className="py-4 text-lg"
+            className="py-4 text-base sm:text-lg"
           >
             Clock In
           </Button>
@@ -256,7 +256,7 @@ export function ClockPage() {
             size="lg"
             disabled={!canClockOut || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('OUT')}
-            className="py-4 text-lg"
+            className="py-4 text-base sm:text-lg"
           >
             Clock Out
           </Button>
@@ -265,7 +265,7 @@ export function ClockPage() {
             size="lg"
             disabled={!canStartBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_START')}
-            className="py-4 text-lg"
+            className="py-4 text-base sm:text-lg"
           >
             Start Break
           </Button>
@@ -274,7 +274,7 @@ export function ClockPage() {
             size="lg"
             disabled={!canEndBreak || !selectedAssignment || createEvent.isPending || isCapturing}
             onClick={() => handleClockAction('BREAK_END')}
-            className="py-4 text-lg"
+            className="py-4 text-base sm:text-lg"
           >
             End Break
           </Button>
@@ -322,9 +322,9 @@ export function ClockPage() {
         {dayLoading ? (
           <Skeleton className="h-20 w-full" />
         ) : dayData?.events && dayData.events.length > 0 ? (
-          <div className="space-y-2">
-            {dayData.events.map((event) => (
-              <div key={event.id} className="flex items-center justify-between border-b border-slate-100 py-3 last:border-0">
+            <div className="space-y-2">
+              {dayData.events.map((event) => (
+              <div key={event.id} className="flex flex-col gap-2 border-b border-slate-100 py-3 last:border-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium text-slate-900">{event.type.replace('_', ' ')}</p>
                   <p className="text-sm text-slate-500">{formatTime(event.server_ts)}</p>

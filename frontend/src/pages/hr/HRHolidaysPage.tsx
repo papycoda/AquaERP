@@ -213,7 +213,7 @@ export function HRHolidaysPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Holidays</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Holidays</h1>
         <p className="text-gray-500">Add, edit, import, and analyze holidays by legal entity.</p>
       </div>
 
@@ -329,7 +329,7 @@ export function HRHolidaysPage() {
             <NotAvailableBanner description="Holiday impact endpoint is not available in this backend." />
           </div>
         ) : impactData ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             <div className="rounded-lg border border-gray-100 bg-white p-3">
               <p className="text-xs text-gray-500">Attendance Events</p>
               <p className="text-lg font-semibold">{impactData.attendance_events_on_holidays}</p>
@@ -362,7 +362,7 @@ export function HRHolidaysPage() {
           <div className="space-y-2">
             {filteredHolidays.map((holiday) => (
               <div key={holiday.id} className="rounded-lg border border-gray-100 bg-white p-3">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-semibold text-gray-900">{holiday.name}</p>
                     <p className="text-sm text-gray-600">
@@ -374,13 +374,14 @@ export function HRHolidaysPage() {
                       {holiday.is_override ? 'Yes' : 'No'}
                     </p>
                   </div>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => openEditModal(holiday)}>
+                  <div className="flex w-full gap-2 sm:w-auto">
+                    <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" onClick={() => openEditModal(holiday)}>
                       Edit
                     </Button>
                     <Button
                       size="sm"
                       variant="danger"
+                      className="flex-1 sm:flex-none"
                       onClick={() => handleDeleteHoliday(holiday)}
                       isLoading={deleteHoliday.isPending}
                     >

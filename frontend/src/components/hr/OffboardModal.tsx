@@ -109,7 +109,7 @@ export function OffboardModal({ isOpen, onClose, employee }: OffboardModalProps)
             {employeeName}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Exit Date
@@ -149,7 +149,7 @@ export function OffboardModal({ isOpen, onClose, employee }: OffboardModalProps)
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Property Retrieved?
             </label>
-            <div className="flex gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
               <label className="flex items-center">
                 <input
                   type="radio"

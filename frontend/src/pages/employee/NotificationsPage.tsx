@@ -103,17 +103,17 @@ export function NotificationsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Notifications</h1>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white sm:text-2xl">Notifications</h1>
           <p className="text-gray-600 dark:text-gray-400 mt-1">
             {unreadCount} unread notification{unreadCount !== 1 ? 's' : ''}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
           {unreadCount > 0 && (
             <button
               onClick={handleMarkAllAsRead}
               disabled={markAllAsRead.isPending}
-              className="px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400 border border-blue-600 dark:border-blue-400 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 disabled:opacity-50 transition-colors"
+              className="w-full px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400 border border-blue-600 dark:border-blue-400 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 disabled:opacity-50 transition-colors sm:w-auto"
             >
               Mark all as read
             </button>
@@ -254,7 +254,7 @@ export function NotificationsPage() {
                   : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
               }`}
             >
-              <div className="flex gap-4">
+              <div className="flex flex-col gap-4 sm:flex-row">
                 {/* Icon */}
                 <div className={`flex-shrink-0 p-3 rounded-full ${getTypeBgColor(notification.type)}`}>
                   {getNotificationIcon(notification.type)}
@@ -285,13 +285,14 @@ export function NotificationsPage() {
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-3 mt-3">
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                     {notification.action_link && notification.action_label && (
                       <button
                         onClick={() => handleActionClick(notification)}
                         className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
                       >
-                        {notification.action_label} →
+                        {notification.action_label}
+                        {' ->'}
                       </button>
                     )}
                     {!notification.is_read && (

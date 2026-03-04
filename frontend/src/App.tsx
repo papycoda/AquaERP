@@ -12,6 +12,7 @@ import { ProtectedRoute, ManagerRoute, ManagerOrAdminRoute, HRRoute, ITStaffRout
 
 // Pages
 import { LoginPage } from './pages/LoginPage';
+import { SetPasswordPage } from './pages/SetPasswordPage';
 import {
   DashboardPage,
   ClockPage,
@@ -75,6 +76,7 @@ function App() {
             <Routes>
               {/* Public Routes */}
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/set-password" element={<SetPasswordPage />} />
 
               {/* Protected App Routes */}
               <Route

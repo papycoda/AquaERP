@@ -57,7 +57,7 @@ export function TimesheetPage() {
   return (
     <div className="space-y-6">
       <Card>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold">Timesheet</h2>
             <p className="mt-1 text-sm text-gray-500">
@@ -68,7 +68,7 @@ export function TimesheetPage() {
           <TimesheetStatusBadge status={status} />
         </div>
 
-        <div className="mt-4 flex gap-3">
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
           {canSubmit ? (
             <Button onClick={handleSubmitClick} disabled={submitTimesheet.isPending} className="flex-1">
               {submitTimesheet.isPending ? 'Submitting...' : status === 'REJECTED' ? 'Resubmit' : 'Submit for Approval'}

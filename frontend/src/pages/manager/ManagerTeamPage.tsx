@@ -44,9 +44,9 @@ export function ManagerTeamPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Team Status</h1>
+          <h1 className="text-xl font-bold sm:text-2xl">Team Status</h1>
           <p className="text-gray-500">Real-time overview of your direct reports</p>
         </div>
         <Button
@@ -54,6 +54,7 @@ export function ManagerTeamPage() {
           variant="secondary"
           onClick={() => teamStatus.refetch()}
           isLoading={teamStatus.isFetching}
+          className="w-full sm:w-auto"
         >
           Refresh
         </Button>
@@ -69,7 +70,7 @@ export function ManagerTeamPage() {
               onChange={(event) => setDate(event.target.value || today)}
             />
           </div>
-          <Button size="sm" variant="ghost" onClick={() => setDate(today)} disabled={date === today}>
+          <Button size="sm" variant="ghost" onClick={() => setDate(today)} disabled={date === today} className="w-full md:w-auto">
             Today
           </Button>
         </div>
@@ -77,7 +78,7 @@ export function ManagerTeamPage() {
 
       {teamStatus.isLoading ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-5">
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-20 w-full" />
@@ -97,7 +98,7 @@ export function ManagerTeamPage() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-5">
             <div className="rounded-lg border border-gray-100 bg-white p-4">
               <p className="text-xs text-gray-500">Team Members</p>
               <p className="text-xl font-semibold text-gray-900">{summary?.total_team_members ?? 0}</p>
@@ -134,7 +135,9 @@ export function ManagerTeamPage() {
                       <div>
                         <h3 className="font-semibold text-gray-900">{member.name || 'Employee'}</h3>
                         <p className="text-sm text-gray-500">
-                          Clock In: {formatClockTime(member.clocked_in_at)} | Clock Out: {formatClockTime(member.clocked_out_at)}
+                          <span className="block sm:inline">Clock In: {formatClockTime(member.clocked_in_at)}</span>
+                          <span className="hidden sm:inline"> | </span>
+                          <span className="block sm:inline">Clock Out: {formatClockTime(member.clocked_out_at)}</span>
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +147,7 @@ export function ManagerTeamPage() {
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+                    <div className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-3">
                       <div className="rounded-md bg-gray-50 p-2">
                         <p className="text-xs text-gray-500">Worked</p>
                         <p className="font-medium text-gray-900">{formatMinutes(member.minutes_worked)}</p>

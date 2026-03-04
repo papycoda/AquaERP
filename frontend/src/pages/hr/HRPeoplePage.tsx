@@ -124,16 +124,16 @@ export function HRPeoplePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
-          <h1 className="text-2xl font-bold">People</h1>
+          <h1 className="text-xl font-bold sm:text-2xl">People</h1>
           <p className="text-gray-500">Staff directory (search, filter, edit roles and reporting lines).</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <Link to="/app/hr/approvals">
-            <Button variant="primary">Create New User</Button>
+            <Button variant="primary" className="w-full sm:w-auto">Create New User</Button>
           </Link>
-          <Button variant="secondary" disabled>
+          <Button variant="secondary" className="w-full sm:w-auto" disabled>
             Bulk import (coming soon)
           </Button>
         </div>
@@ -195,7 +195,7 @@ export function HRPeoplePage() {
                 onClick={() => openDrawer(p)}
                 className="w-full rounded-lg border border-gray-100 bg-white px-3 py-3 text-left hover:bg-gray-50"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-semibold text-gray-900">{profileDisplayName(p)}</p>
                     <p className="mt-0.5 text-sm text-gray-500">
@@ -205,7 +205,7 @@ export function HRPeoplePage() {
                       Manager: {p.manager_name || '—'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={p.role === 'ADMIN' ? 'orange' : p.role === 'MANAGER' ? 'blue' : 'gray'}>{p.role}</Badge>
                     <Badge variant={p.is_active ? 'green' : 'red'}>{p.is_active ? 'Active' : 'Inactive'}</Badge>
                   </div>

@@ -15,7 +15,7 @@ import type {
   UserRole,
   WeeklyFlight
 } from '../types';
-import { setToken, setUser, clearAuth } from '../utils/auth';
+import { setToken, setUser, clearAuth, isAdmin } from '../utils/auth';
 import { queueEvent } from '../utils/offlineQueue';
 
 // Auth Queries
@@ -55,6 +55,13 @@ export function useLogout() {
       clearAuth();
       queryClient.clear();
     }
+  });
+}
+
+export function useSetPassword() {
+  return useMutation({
+    mutationFn: ({ token, password, password2 }: { token: string; password: string; password2: string }) =>
+      authApi.setPassword(token, password, password2)
   });
 }
 
@@ -345,7 +352,7 @@ export function useHrUpdatePerson() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ profileId, patch }: { profileId: string; patch: { role?: UserRole; is_active?: boolean; manager?: string | null; primary_legal_entity?: string } }) =>
+    mutationFn: ({ profileId, patch }: { profileId: string; patch: { role?: UserRole; is_active?: boolean; manager?: string | null; primary_legal_entity?: string; is_it_staff?: boolean } }) =>
       opsApi.hr.updatePerson(profileId, patch),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.hrPeople });
@@ -624,11 +631,19 @@ export function useHrAssignmentsList(filters?: Record<string, string | boolean |
   });
 }
 
-// HR - User Approvals (IT + HR collaborative workflow)
-export function usePendingProvisioning() {
+// HR - User Approvals (role-aware list: HR pending queue, IT own requests)
+export function usePendingProvisioning(statusFilter?: 'ALL' | 'PENDING_HR' | 'ACTIVE' | 'REJECTED') {
+  const canReadPendingProvisioning = isAdmin();
+  const effectiveStatus = statusFilter || (canReadPendingProvisioning ? 'PENDING_HR' : 'ALL');
+
   return useQuery({
-    queryKey: queryKeys.hrPendingProvisioning,
-    queryFn: () => opsApi.hr.listPendingProvisioning(),
+    queryKey: canReadPendingProvisioning
+      ? queryKeys.hrPendingProvisioningByStatus(effectiveStatus)
+      : queryKeys.hrMyProvisioningByStatus(effectiveStatus),
+    queryFn: () =>
+      canReadPendingProvisioning
+        ? opsApi.hr.listPendingProvisioning(effectiveStatus)
+        : opsApi.hr.listMyProvisioning(effectiveStatus),
     staleTime: 2 * 60 * 1000,
     refetchInterval: 30 * 1000 // Poll every 30 seconds
   });
@@ -644,7 +659,8 @@ export function useCreateUserProvisioning() {
     mutationFn: (payload: { email: string; first_name: string; last_name: string; birth_date?: string | null; legal_entity_id: string; department_id?: string; role?: 'EMPLOYEE' | 'MANAGER' | 'ADMIN'; is_it_staff?: boolean; notes?: string }) =>
       opsApi.hr.createUserProvisioning(payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrPendingProvisioning });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrMyProvisioning });
       queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
     }
   });
@@ -659,7 +675,8 @@ export function useApproveProvisioning() {
   return useMutation({
     mutationFn: ({ id, notes }: { id: string; notes?: string }) => opsApi.hr.approveProvisioning(id, notes),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrPendingProvisioning });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrMyProvisioning });
       queryClient.invalidateQueries({ queryKey: ['hr', 'staff-directory'] });
     }
   });
@@ -674,13 +691,26 @@ export function useRejectProvisioning() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => opsApi.hr.rejectProvisioning(id, reason),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['hr', 'provisioning'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrPendingProvisioning });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrMyProvisioning });
     }
   });
 }
 
 // Simpler alias
 export const useRejectApproval = useRejectProvisioning;
+
+export function useResendProvisioningInvite() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) => opsApi.hr.resendProvisioningInvite(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrPendingProvisioning });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrMyProvisioning });
+    }
+  });
+}
 
 // Weekly Flights
 export function useWeeklyFlights(weekStart: string) {

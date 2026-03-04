@@ -151,8 +151,6 @@ class HRLeaveBalanceSerializer(LeaveBalanceSerializer):
         return pending
 
 
-# Alias for HRLeaveBalanceSerializer for consistency in views
-HRLeaveBalanceDetailSerializer = HRLeaveBalanceSerializer
 
 
 class HRLeaveBalanceAdjustSerializer(serializers.Serializer):
@@ -268,6 +266,11 @@ class HRAssignmentCreateSerializer(serializers.ModelSerializer):
 
             site = attrs.get('site')
             if site:
+                if site.org != org:
+                    raise serializers.ValidationError({
+                        'site': 'Site does not belong to your organization.'
+                    })
+
                 # Site validation: if project is provided, site must belong to the same client
                 project_obj = attrs.get('project')
                 if project_obj and site.client != project_obj.client:
@@ -275,43 +278,6 @@ class HRAssignmentCreateSerializer(serializers.ModelSerializer):
                         'site': 'Site does not belong to the same client as the project.'
                     })
 
-        start_date = attrs.get('start_date')
-        end_date = attrs.get('end_date')
-
-        # Validate end_date >= start_date
-        if start_date and end_date and end_date < start_date:
-            raise serializers.ValidationError({
-                'non_field_errors': ['End date cannot be before start date.']
-            })
-
-        # Validate overlap if dates are present
-        if start_date and end_date:
-            employee = attrs.get('employee')
-            policy = attrs.get('policy')
-
-            from hr.validators import validate_assignment_overlap
-
-            conflicts = validate_assignment_overlap(
-                employee=employee,
-                start_date=start_date,
-                end_date=end_date,
-                policy=policy
-            )
-
-            if conflicts:
-                conflict_details = [
-                    f"Conflict with assignment to {c.project.name} "
-                    f"({c.start_date} to {c.end_date})"
-                    for c in conflicts
-                ]
-                raise serializers.ValidationError({
-                    'non_field_errors': conflict_details
-                })
-
-        return attrs
-
-    def validate(self, attrs):
-        """Validate assignment data including date range and overlap checks."""
         start_date = attrs.get('start_date')
         end_date = attrs.get('end_date')
 
@@ -374,6 +340,11 @@ class HRAssignmentUpdateSerializer(HRAssignmentCreateSerializer):
             # Validate site belongs to the same org and client as the project
             site = attrs.get('site')
             if site:
+                if site.org != org:
+                    raise serializers.ValidationError({
+                        'site': 'Site does not belong to your organization.'
+                    })
+
                 # Use instance's project if site is being updated but project isn't
                 project_obj = self.instance.project
                 if site.client != project_obj.client:
@@ -622,6 +593,23 @@ class WeeklyFlightCreateSerializer(serializers.ModelSerializer):
             })
 
         return attrs
+
+
+class WeeklyFlightListCreateSerializer(WeeklyFlightCreateSerializer):
+    """Serializer for creating a single weekly flight entry via list endpoint."""
+    week_start = serializers.DateField(help_text="Start date of the week (Monday)")
+
+    class Meta(WeeklyFlightCreateSerializer.Meta):
+        fields = ['week_start', 'employee', 'destination', 'cost']
+
+    def validate_week_start(self, value):
+        """Validate week_start is a Monday."""
+        weekday = value.weekday()
+        if weekday != 0:
+            raise serializers.ValidationError(
+                f"week_start must be a Monday (got weekday {weekday}, 0=Monday)"
+            )
+        return value
 
 
 class WeeklyFlightBulkSerializer(serializers.Serializer):

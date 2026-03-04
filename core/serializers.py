@@ -1,4 +1,6 @@
 from django.db import transaction
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import Org, LegalEntity, Department, User, EmployeeProfile, Client, Project, Task, ClientSite, Assignment
@@ -54,6 +56,25 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         validated_data.pop('password2')
         user = User.objects.create_user(**validated_data)
         return user
+
+
+class SetPasswordSerializer(serializers.Serializer):
+    """Serializer for setting password using a one-time invite token."""
+
+    token = serializers.CharField(required=True)
+    password = serializers.CharField(required=True, write_only=True, trim_whitespace=False)
+    password2 = serializers.CharField(required=True, write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        if attrs['password'] != attrs['password2']:
+            raise serializers.ValidationError({'password2': 'Passwords do not match'})
+
+        try:
+            validate_password(attrs['password'])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'password': list(exc.messages)})
+
+        return attrs
 
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):

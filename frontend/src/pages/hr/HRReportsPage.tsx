@@ -8,7 +8,7 @@ export function HRReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">HR Reports</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">HR Reports</h1>
         <p className="text-gray-500">View workforce, attendance, and leave insights.</p>
       </div>
 

@@ -28,7 +28,7 @@ export function HRLeaveRequestsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Leave Requests (View Only)</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Leave Requests (View Only)</h1>
         <p className="text-gray-500">HR can audit and report on leave without approving or rejecting.</p>
       </div>
 
@@ -73,7 +73,7 @@ export function HRLeaveRequestsPage() {
           <div className="space-y-2">
             {filtered.slice(0, 50).map((r) => (
               <div key={r.id} className="rounded-lg border border-gray-100 bg-white p-3">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-semibold text-gray-900">{r.employee_name || 'Employee'}</p>
                     <p className="text-sm text-gray-600">

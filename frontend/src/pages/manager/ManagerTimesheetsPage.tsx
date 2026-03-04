@@ -72,11 +72,7 @@ export function ManagerTimesheetsPage() {
   return (
     <div className="space-y-6">
       <Card>
-        <div className="flex items-center justify-between">
-          <Button variant="ghost" onClick={goToPreviousWeek}>
-            Previous
-          </Button>
-
+        <div className="space-y-3">
           <div className="text-center">
             <h2 className="text-lg font-semibold">Submitted Timesheets</h2>
             <p className="mt-1 text-sm text-gray-500">Week of {formatDate(currentWeek)}</p>
@@ -86,10 +82,14 @@ export function ManagerTimesheetsPage() {
               </button>
             ) : null}
           </div>
-
-          <Button variant="ghost" onClick={goToNextWeek} disabled={isCurrentWeek}>
-            Next
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={goToPreviousWeek} className="w-full sm:w-auto">
+              Previous
+            </Button>
+            <Button variant="ghost" onClick={goToNextWeek} disabled={isCurrentWeek} className="w-full sm:w-auto">
+              Next
+            </Button>
+          </div>
         </div>
 
         <div className="mt-4">
@@ -113,7 +113,7 @@ export function ManagerTimesheetsPage() {
         <div className="space-y-3">
           {submittedTimesheets.map((timesheet) => (
             <Card key={timesheet.id}>
-              <div className="mb-3 flex items-start justify-between">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <h3 className="font-semibold">{timesheet.employee_name || 'Employee'}</h3>
                   <p className="text-sm text-gray-500">Week of {formatDate(timesheet.week_start)}</p>
@@ -121,7 +121,7 @@ export function ManagerTimesheetsPage() {
                 <TimesheetStatusBadge status={timesheet.status} />
               </div>
 
-              <div className="mb-4 grid grid-cols-2 gap-4">
+              <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <p className="text-xs text-gray-500">Attendance</p>
                   <p className="font-medium">{formatMinutes(timesheet.total_attendance_minutes || 0)}</p>
@@ -134,12 +134,13 @@ export function ManagerTimesheetsPage() {
                 </div>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Button
                   size="sm"
                   onClick={() => handleApprove(timesheet.id)}
                   disabled={approveTimesheet.isPending}
                   variant="success"
+                  className="w-full sm:w-auto"
                 >
                   Approve
                 </Button>
@@ -148,6 +149,7 @@ export function ManagerTimesheetsPage() {
                   onClick={() => handleRejectClick(timesheet)}
                   disabled={rejectTimesheet.isPending}
                   variant="danger"
+                  className="w-full sm:w-auto"
                 >
                   Reject
                 </Button>

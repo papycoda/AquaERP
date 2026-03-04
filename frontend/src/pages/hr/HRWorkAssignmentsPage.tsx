@@ -147,10 +147,10 @@ function AssignmentCard({
   const durationDays = assignment.duration_days ?? calculateDurationDays(assignment.start_date, assignment.end_date);
 
   return (
-    <div className="flex items-start justify-between gap-3 rounded-lg border border-gray-100 bg-white p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-gray-100 bg-white p-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex-1 space-y-2">
         {/* Header: Employee name and status */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-gray-900">
             {assignment.employee_name || assignment.employee || 'Unassigned'}
           </span>
@@ -205,10 +205,11 @@ function AssignmentCard({
       </div>
 
       {/* Action buttons */}
-      <div className="flex flex-col gap-2">
+      <div className="flex w-full flex-col gap-2 sm:w-auto">
         <Button
           variant="secondary"
           size="sm"
+          className="w-full sm:w-auto"
           onClick={() => onEdit(assignment)}
           disabled={isUpdating}
         >
@@ -218,6 +219,7 @@ function AssignmentCard({
           <Button
             variant="secondary"
             size="sm"
+            className="w-full sm:w-auto"
             onClick={() => onEnd(assignment)}
             disabled={isEnding}
           >
@@ -227,9 +229,9 @@ function AssignmentCard({
         <Button
           variant="ghost"
           size="sm"
+          className="w-full text-red-600 hover:bg-red-50 sm:w-auto"
           onClick={() => onDelete(assignment)}
           disabled={isDeleting}
-          className="text-red-600 hover:bg-red-50"
         >
           Delete
         </Button>
@@ -1114,15 +1116,15 @@ function BulkAssignmentForm({ onClose, onSubmit, isLoading }: BulkAssignmentForm
     <div className="space-y-4">
       {/* Employee Selection */}
       <div>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <label className="block text-sm font-medium text-gray-700">
             Select Employees * ({selectedEmployees.length} selected)
           </label>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={selectAllVisible}>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <Button variant="ghost" size="sm" className="flex-1 sm:flex-none" onClick={selectAllVisible}>
               Select All
             </Button>
-            <Button variant="ghost" size="sm" onClick={clearAll}>
+            <Button variant="ghost" size="sm" className="flex-1 sm:flex-none" onClick={clearAll}>
               Clear All
             </Button>
           </div>
@@ -1203,7 +1205,7 @@ function BulkAssignmentForm({ onClose, onSubmit, isLoading }: BulkAssignmentForm
       />
 
       {/* Date Range */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Input
           label="Start Date (optional)"
           type="date"
@@ -1222,11 +1224,11 @@ function BulkAssignmentForm({ onClose, onSubmit, isLoading }: BulkAssignmentForm
       </div>
 
       {/* Actions */}
-      <div className="flex justify-end gap-3 pt-4">
-        <Button variant="ghost" onClick={onClose} disabled={isLoading}>
+      <div className="flex flex-col-reverse gap-3 pt-4 sm:flex-row sm:justify-end">
+        <Button variant="ghost" className="w-full sm:w-auto" onClick={onClose} disabled={isLoading}>
           Cancel
         </Button>
-        <Button onClick={handleSubmit} isLoading={isLoading}>
+        <Button className="w-full sm:w-auto" onClick={handleSubmit} isLoading={isLoading}>
           Create Assignments ({selectedEmployees.length})
         </Button>
       </div>
@@ -1403,14 +1405,14 @@ export function HRWorkAssignmentsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Work Assignments</h1>
+          <h1 className="text-xl font-bold sm:text-2xl">Work Assignments</h1>
           <p className="text-gray-500">Assign employees to projects, entities, and site policies.</p>
         </div>
-        <div className="flex gap-3">
-          <Button variant="secondary" onClick={() => setBulkModalOpen(true)}>Bulk Create</Button>
-          <Button onClick={() => setCreateModalOpen(true)}>Create Assignment</Button>
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <Button className="w-full sm:w-auto" variant="secondary" onClick={() => setBulkModalOpen(true)}>Bulk Create</Button>
+          <Button className="w-full sm:w-auto" onClick={() => setCreateModalOpen(true)}>Create Assignment</Button>
         </div>
       </div>
 

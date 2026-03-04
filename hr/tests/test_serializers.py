@@ -1,6 +1,7 @@
 """Tests for hr serializers."""
 from django.test import TestCase
 from datetime import date, timedelta
+from rest_framework.test import APIRequestFactory
 from core.models import (
     Assignment, EmployeeProfile, Client, Project, LegalEntity, ClientSite, Org, User
 )
@@ -188,6 +189,42 @@ class HRAssignmentCreateSerializerTests(TestCase):
             client=self.client,
             name="Test Site"
         )
+        self.request_factory = APIRequestFactory()
+        self.other_org = Org.objects.create(name='Update Other Org')
+        self.cross_org_site = ClientSite.objects.create(
+            org=self.other_org,
+            client=self.client,
+            name='Cross Org Site',
+        )
+        self.request_factory = APIRequestFactory()
+
+        self.other_org = Org.objects.create(name='Other Org')
+        self.other_legal_entity = LegalEntity.objects.create(
+            org=self.other_org,
+            name='Other Entity',
+            code='ENT02'
+        )
+        other_user = User.objects.create_user(
+            email='other-employee@example.com',
+            first_name='Other',
+            last_name='Employee',
+        )
+        self.other_employee = EmployeeProfile.objects.get(user=other_user)
+        self.other_employee.org = self.other_org
+        self.other_employee.primary_legal_entity = self.other_legal_entity
+        self.other_employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.other_employee.save()
+        self.other_client = Client.objects.create(org=self.other_org, name='Other Client')
+        self.other_project = Project.objects.create(
+            org=self.other_org,
+            client=self.other_client,
+            name='Other Project'
+        )
+        self.other_site = ClientSite.objects.create(
+            org=self.other_org,
+            client=self.other_client,
+            name='Other Site'
+        )
 
     def test_date_range_validation_end_before_start(self):
         """Test validation fails when end_date is before start_date."""
@@ -288,6 +325,42 @@ class HRAssignmentCreateSerializerTests(TestCase):
         self.assertIsNotNone(assignment.id)
         self.assertEqual(assignment.employee, self.employee)
 
+    def test_validate_rejects_cross_org_foreign_keys(self):
+        """Test create serializer enforces org ownership across all foreign keys."""
+        request = self.request_factory.post('/api/hr/assignments/')
+        request.user = self.user
+
+        test_cases = [
+            ('employee', self.other_employee.id, 'employee'),
+            ('legal_entity', self.other_legal_entity.id, 'legal_entity'),
+            ('client', self.other_client.id, 'client'),
+            ('project', self.other_project.id, 'project'),
+            ('site', self.other_site.id, 'site'),
+        ]
+
+        for field_name, field_value, expected_error_key in test_cases:
+            with self.subTest(field_name=field_name):
+                data = {
+                    'employee': self.employee.id,
+                    'legal_entity': self.legal_entity.id,
+                    'client': self.client.id,
+                    'project': self.project.id,
+                    'site': self.site.id,
+                    'policy': Assignment.Policy.CAPTURE_ONLY,
+                    'start_date': date(2026, 2, 1),
+                    'end_date': date(2026, 2, 28),
+                    'is_active': True,
+                    field_name: field_value,
+                }
+
+                serializer = HRAssignmentCreateSerializer(
+                    data=data,
+                    context={'request': request},
+                )
+
+                self.assertFalse(serializer.is_valid())
+                self.assertIn(expected_error_key, serializer.errors)
+
 
 class HRAssignmentUpdateSerializerTests(TestCase):
     """Tests for HRAssignmentUpdateSerializer."""
@@ -325,6 +398,13 @@ class HRAssignmentUpdateSerializerTests(TestCase):
             org=self.org,
             client=self.client,
             name="Test Site"
+        )
+        self.request_factory = APIRequestFactory()
+        self.other_org = Org.objects.create(name='Update Other Org')
+        self.cross_org_site = ClientSite.objects.create(
+            org=self.other_org,
+            client=self.client,
+            name='Cross Org Site',
         )
 
         self.assignment = Assignment.objects.create(
@@ -372,6 +452,20 @@ class HRAssignmentUpdateSerializerTests(TestCase):
         updated = serializer.save()
         self.assertEqual(updated.site, new_site)
         self.assertEqual(updated.start_date, date(2026, 3, 1))
+
+    def test_update_rejects_cross_org_site(self):
+        """Test update serializer rejects site from another organization."""
+        request = self.request_factory.patch(f'/api/hr/assignments/{self.assignment.id}/')
+        request.user = self.user
+
+        serializer = HRAssignmentUpdateSerializer(
+            self.assignment,
+            data={'site': self.cross_org_site.id},
+            partial=True,
+            context={'request': request},
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('site', serializer.errors)
 
 
 class HREndAssignmentSerializerTests(TestCase):

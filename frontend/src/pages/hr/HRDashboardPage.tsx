@@ -73,7 +73,7 @@ export function HRDashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Ops Console: HR</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Ops Console: HR</h1>
         <p className="text-gray-500">View-only oversight and workforce configuration (approvals are Manager-only).</p>
       </div>
 
@@ -81,7 +81,7 @@ export function HRDashboardPage() {
         <NotAvailableBanner description="Some HR endpoints are unavailable or returned unexpected data. You can still navigate the Ops Console UI, but some data/actions are disabled." />
       ) : null}
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard label="Staff Count" value={staffCount} color="blue" onClick={() => navigate('/app/hr/people')} />
         <StatCard label="Active Assignments" value={activeAssignmentsCount} color="green" onClick={() => navigate('/app/hr/work/assignments')} />
         <StatCard label="Leave Requests (Pending)" value={pendingLeaveCount} color="yellow" onClick={() => navigate('/app/hr/leave/requests')} />
@@ -89,7 +89,7 @@ export function HRDashboardPage() {
       </div>
 
       <Card title="Shortcuts" subtitle="Jump to common HR screens">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Link to="/app/hr/people">
             <button className="w-full rounded-lg bg-gray-50 py-3 font-medium text-gray-800 transition-colors hover:bg-gray-100">
               People

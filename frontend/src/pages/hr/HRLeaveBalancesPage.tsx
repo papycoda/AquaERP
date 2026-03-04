@@ -74,7 +74,7 @@ export function HRLeaveBalancesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Leave Balances</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Leave Balances</h1>
         <p className="text-gray-500">View balances and prepare adjustments (requires backend support).</p>
       </div>
 
@@ -96,7 +96,7 @@ export function HRLeaveBalancesPage() {
         ) : filtered.length > 0 ? (
           <div className="space-y-2">
             {filtered.slice(0, 100).map((b) => (
-              <div key={b.id} className="flex items-start justify-between gap-3 rounded-lg border border-gray-100 bg-white p-3">
+              <div key={b.id} className="flex flex-col gap-3 rounded-lg border border-gray-100 bg-white p-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="font-semibold text-gray-900">{getEmployeeLabel(b)}</p>
                   <p className="text-sm text-gray-600">
@@ -108,7 +108,7 @@ export function HRLeaveBalancesPage() {
                     {typeof b.pending_days === 'number' ? ` • Pending: ${b.pending_days}` : ''}
                   </p>
                 </div>
-                <Button variant="secondary" size="sm" onClick={() => openAdjust(b)} disabled={!canAdjust}>
+                <Button variant="secondary" size="sm" className="w-full sm:w-auto" onClick={() => openAdjust(b)} disabled={!canAdjust}>
                   Adjust
                 </Button>
               </div>

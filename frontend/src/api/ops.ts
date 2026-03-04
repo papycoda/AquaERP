@@ -53,6 +53,16 @@ type WeeklyFlightApiItem = {
   updated_at?: string;
 };
 
+type ProvisioningListItem = {
+  id: string;
+  status: 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
+  requested_by_name: string;
+  employee_name: string;
+  employee_email: string;
+  notes?: string;
+  created_at: string;
+};
+
 function unwrapList<T>(payload: T[] | PaginatedResponse<T>): T[] {
   return Array.isArray(payload) ? payload : payload.results;
 }
@@ -489,31 +499,23 @@ export const opsApi = {
         }>('/hr/provisioning/create/', payload).then((r) => r.data)
       ),
 
-    listPendingProvisioning: async () =>
-      fetchIfAvailable(() =>
+    listPendingProvisioning: async (status?: 'ALL' | 'PENDING_HR' | 'ACTIVE' | 'REJECTED') => {
+      const query = status ? `?status=${encodeURIComponent(status)}` : '';
+      return fetchIfAvailable(() =>
         api
-          .get<
-            | {
-                id: string;
-                status: 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
-                requested_by_name: string;
-                employee_name: string;
-                employee_email: string;
-                notes?: string;
-                created_at: string;
-              }[]
-            | PaginatedResponse<{
-                id: string;
-                status: 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
-                requested_by_name: string;
-                employee_name: string;
-                employee_email: string;
-                notes?: string;
-                created_at: string;
-              }>
-          >('/hr/provisioning/pending/')
+          .get<ProvisioningListItem[] | PaginatedResponse<ProvisioningListItem>>(`/hr/provisioning/pending/${query}`)
           .then((r) => unwrapList(r.data))
-      ),
+      );
+    },
+
+    listMyProvisioning: async (status?: 'ALL' | 'PENDING_HR' | 'ACTIVE' | 'REJECTED') => {
+      const query = status ? `?status=${encodeURIComponent(status)}` : '';
+      return fetchIfAvailable(() =>
+        api
+          .get<ProvisioningListItem[] | PaginatedResponse<ProvisioningListItem>>(`/hr/provisioning/my-requests/${query}`)
+          .then((r) => unwrapList(r.data))
+      );
+    },
 
     approveProvisioning: async (id: string, notes?: string) =>
       fetchIfAvailable(() =>
@@ -523,6 +525,11 @@ export const opsApi = {
     rejectProvisioning: async (id: string, reason: string) =>
       fetchIfAvailable(() =>
         api.post(`/hr/provisioning/${id}/reject/`, { notes: reason }).then((r) => r.data)
+      ),
+
+    resendProvisioningInvite: async (id: string) =>
+      fetchIfAvailable(() =>
+        api.post<{ message: string }>(`/hr/provisioning/${id}/resend-invite/`, {}).then((r) => r.data)
       ),
 
     // Weekly Flights

@@ -21,14 +21,14 @@ export function ManagerDashboardPage() {
     <div className="space-y-6">
       {/* Welcome Header */}
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
           Welcome back, {user?.first_name || 'Manager'}!
         </h1>
         <p className="text-slate-500">Here's what's happening with your team today</p>
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
         <Link to="/app/manager/timesheets">
           <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-soft hover:shadow-md transition-shadow">
             <div className="w-10 h-10 rounded-lg bg-aqua-50 flex items-center justify-center mb-3">
@@ -76,9 +76,9 @@ export function ManagerDashboardPage() {
       </div>
 
       {/* Quick Actions & Recent Exceptions */}
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid gap-6 md:grid-cols-2">
         <Card title="Quick Actions">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Link to="/app/manager/timesheets">
               <button className="w-full p-4 rounded-xl bg-aqua-50 hover:bg-aqua-100 transition-colors text-left">
                 <svg className="w-6 h-6 text-aqua-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -120,7 +120,7 @@ export function ManagerDashboardPage() {
           ) : exceptions && exceptions.length > 0 ? (
             <div className="space-y-3">
               {exceptions.slice(0, 5).map((exceptionItem) => (
-                <div key={exceptionItem.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                <div key={exceptionItem.id} className="flex flex-col gap-2 rounded-lg bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="font-medium text-slate-900 text-sm">{exceptionItem.employee_name || 'Employee'}</p>
                     <p className="text-xs text-slate-500">{exceptionItem.code}</p>

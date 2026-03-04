@@ -299,7 +299,7 @@ export function HRWorkClientsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Work Clients and Sites</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">Work Clients and Sites</h1>
         <p className="text-gray-500">
           Manage assignment master data without UUID entry. Client means the organization you serve; site means the physical location for that client.
         </p>
@@ -316,7 +316,7 @@ export function HRWorkClientsPage() {
         title="Clients"
         subtitle="Client: the business/customer organization your team is assigned to."
         action={
-          <Button size="sm" onClick={openCreateClientModal}>
+          <Button size="sm" className="w-full sm:w-auto" onClick={openCreateClientModal}>
             Add Client
           </Button>
         }
@@ -343,20 +343,21 @@ export function HRWorkClientsPage() {
           <div className="space-y-2">
             {filteredClients.map((client) => (
               <div key={client.id} className="rounded-lg border border-gray-100 bg-white p-3">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-semibold text-gray-900">{client.name}</p>
                     <p className="text-xs text-gray-500">Last updated: {new Date(client.updated_at).toLocaleString()}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex w-full gap-2 sm:w-auto">
                     <Button
                       size="sm"
+                      className="flex-1 sm:flex-none"
                       variant="secondary"
                       onClick={() => setSelectedClientId(client.id)}
                     >
                       Manage Sites
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => openEditClientModal(client)}>
+                    <Button size="sm" variant="ghost" className="flex-1 sm:flex-none" onClick={() => openEditClientModal(client)}>
                       Rename
                     </Button>
                   </div>
@@ -373,7 +374,7 @@ export function HRWorkClientsPage() {
         title="Sites"
         subtitle="Site: a physical work location under a client, optionally with geofence coordinates."
         action={
-          <Button size="sm" onClick={openCreateSiteModal} disabled={!selectedClientId}>
+          <Button size="sm" className="w-full sm:w-auto" onClick={openCreateSiteModal} disabled={!selectedClientId}>
             Add Site
           </Button>
         }
@@ -406,7 +407,7 @@ export function HRWorkClientsPage() {
           <div className="space-y-2">
             {filteredSites.map((site) => (
               <div key={site.id} className="rounded-lg border border-gray-100 bg-white p-3">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="font-semibold text-gray-900">{site.name}</p>
                     <p className="text-sm text-gray-600">{site.address || 'No address provided'}</p>
@@ -414,7 +415,7 @@ export function HRWorkClientsPage() {
                       Radius: {site.radius_m}m | Lat: {site.lat || '-'} | Lng: {site.lng || '-'}
                     </p>
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => openEditSiteModal(site)}>
+                  <Button size="sm" variant="ghost" className="w-full sm:w-auto" onClick={() => openEditSiteModal(site)}>
                     Edit
                   </Button>
                 </div>

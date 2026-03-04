@@ -13,16 +13,16 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 export function Card({ title, subtitle, action, children, className = '', ...props }: CardProps) {
   return (
     <div
-      className={`bg-white rounded-xl border border-slate-200 shadow-soft p-6 ${className}`}
+      className={`bg-white rounded-xl border border-slate-200 shadow-soft p-4 sm:p-6 ${className}`}
       {...props}
     >
       {(title || subtitle || action) && (
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             {title && <h3 className="font-semibold text-slate-900">{title}</h3>}
             {subtitle && <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
-          {action && <div>{action}</div>}
+          {action && <div className="w-full sm:w-auto">{action}</div>}
         </div>
       )}
       {children}

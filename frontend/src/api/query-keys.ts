@@ -59,6 +59,11 @@ export const queryKeys = {
 
   // HR - Provisioning
   hrPendingProvisioning: ['hr', 'provisioning', 'pending'] as const,
+  hrPendingProvisioningByStatus: (status?: string) =>
+    ['hr', 'provisioning', 'pending', status || 'PENDING_HR'] as const,
+  hrMyProvisioning: ['hr', 'provisioning', 'mine'] as const,
+  hrMyProvisioningByStatus: (status?: string) =>
+    ['hr', 'provisioning', 'mine', status || 'ALL'] as const,
   hrProvisioning: (id: string) => ['hr', 'provisioning', id] as const,
 
   // HR - Weekly Flights

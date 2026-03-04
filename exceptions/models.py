@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.utils import timezone
 from core.models import Org, EmployeeProfile
 
 
@@ -39,6 +40,9 @@ class ExceptionFlag(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     note = models.TextField(null=True, blank=True)
 
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
     resolved_by = models.ForeignKey(
         EmployeeProfile,
         on_delete=models.SET_NULL,
@@ -46,7 +50,21 @@ class ExceptionFlag(models.Model):
         blank=True,
         related_name='resolved_exceptions'
     )
-    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    def is_stale(self, days_threshold=30):
+        """Check if exception is stale (older than threshold days)."""
+        if self.status != self.Status.OPEN:
+            return False
+        age_days = (timezone.now() - self.created_at).days
+        return age_days >= days_threshold
+
+    def age_days(self):
+        """Return the age of this exception in days."""
+        if self.resolved_at:
+            delta = self.resolved_at - self.created_at
+        else:
+            delta = timezone.now() - self.created_at
+        return delta.days
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.code} ({self.severity})"
@@ -56,4 +74,6 @@ class ExceptionFlag(models.Model):
         indexes = [
             models.Index(fields=['status', 'employee']),
             models.Index(fields=['employee', 'status']),
+            models.Index(fields=['-created_at']),
         ]
+        ordering = ['-created_at']

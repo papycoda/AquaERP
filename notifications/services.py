@@ -92,10 +92,11 @@ def check_missed_clock_in():
         existing_notification = Notification.objects.filter(
             org=employee.org,
             employee=employee,
-            type=Notification.Type.REMINDER,
-            title__icontains="haven't clocked in",
             created_at__gte=start_utc,
             created_at__lt=end_utc
+        ).filter(
+            Q(type=Notification.Type.REMINDER, title='Clock in reminder') |
+            Q(type=Notification.Type.ALERT, title="You're late!")
         ).exists()
 
         if existing_notification:

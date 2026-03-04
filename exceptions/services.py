@@ -115,3 +115,72 @@ def resolve_exception(flag, resolver, note=None):
     )
 
     return flag
+
+
+def get_stale_exceptions(days_threshold=30):
+    """
+    Get all open exceptions older than the threshold.
+    Returns queryset of ExceptionFlag.
+    """
+    threshold_date = timezone.now() - timezone.timedelta(days=days_threshold)
+    return ExceptionFlag.objects.filter(
+        status=ExceptionFlag.Status.OPEN,
+        created_at__lt=threshold_date
+    ).select_related('employee', 'employee__user', 'org', 'manager')
+
+
+def get_exception_summary(org=None):
+    """
+    Get summary statistics of exceptions.
+    If org is provided, filters to that org.
+    """
+    qs = ExceptionFlag.objects.all()
+    if org:
+        qs = qs.filter(org=org)
+
+    return {
+        'total': qs.count(),
+        'open': qs.filter(status=ExceptionFlag.Status.OPEN).count(),
+        'resolved': qs.filter(status=ExceptionFlag.Status.RESOLVED).count(),
+        'high_severity_open': qs.filter(
+            status=ExceptionFlag.Status.OPEN,
+            severity=ExceptionFlag.Severity.HIGH
+        ).count(),
+        'stale_30': get_stale_exceptions(30).count(),
+        'stale_60': get_stale_exceptions(60).count(),
+    }
+
+
+def auto_close_stale_exceptions(days_threshold=30, reason='Auto-closed after exceeding age threshold'):
+    """
+    Auto-close all stale exceptions older than threshold.
+    Returns count of closed exceptions.
+    """
+    from django.db import transaction
+
+    stale = list(get_stale_exceptions(days_threshold))
+    count = 0
+
+    with transaction.atomic():
+        for exc in stale:
+            age = exc.age_days()
+            note = f'{reason} (Auto-closed after {age} days)'
+            resolve_exception(exc, None, note)
+            count += 1
+
+    return count
+
+
+def escalate_high_severity_exceptions(org=None):
+    """
+    Get all high severity open exceptions for escalation review.
+    """
+    qs = ExceptionFlag.objects.filter(
+        status=ExceptionFlag.Status.OPEN,
+        severity=ExceptionFlag.Severity.HIGH
+    ).select_related('employee', 'employee__user', 'org', 'manager')
+
+    if org:
+        qs = qs.filter(org=org)
+
+    return qs

@@ -1,7 +1,8 @@
 /**
  * HR User Approvals Page (ADMIN/IT Staff collaborative workflow)
  *
- * Allows HR to create new user requests and IT staff to approve/reject them.
+ * IT can create users and track status.
+ * HR can review and approve/reject pending requests.
  */
 
 import { useState } from 'react';
@@ -21,10 +22,12 @@ import {
   useCreateUserApproval,
   useApproveApproval,
   useRejectApproval,
+  useResendProvisioningInvite,
   useHrLegalEntities
 } from '../../hooks';
 import { getApiError } from '../../api/client';
 import { useToast } from '../../components/common/Toast';
+import { isAdmin } from '../../utils/auth';
 import type { UserRole, ApprovalRequest, ApprovalStatus } from '../../types';
 
 type StatusFilter = 'ALL' | 'PENDING_HR' | 'ACTIVE' | 'REJECTED';
@@ -43,17 +46,20 @@ const statusLabels: Record<ApprovalStatus, string> = {
 
 export function HRUserApprovalsPage() {
   const toast = useToast();
-  const approvals = usePendingApproval();
-  const createApproval = useCreateUserApproval();
-  const approveApproval = useApproveApproval();
-  const rejectApproval = useRejectApproval();
-  const legalEntities = useHrLegalEntities();
+  const canApproveRequests = isAdmin();
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('PENDING_HR');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(canApproveRequests ? 'PENDING_HR' : 'ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  const approvals = usePendingApproval(statusFilter);
+  const createApproval = useCreateUserApproval();
+  const approveApproval = useApproveApproval();
+  const rejectApproval = useRejectApproval();
+  const resendInvite = useResendProvisioningInvite();
+  const legalEntities = useHrLegalEntities();
 
   // Form state
   const [formData, setFormData] = useState({
@@ -147,7 +153,18 @@ export function HRUserApprovalsPage() {
         return;
       }
 
-      toast.success('User creation request created');
+      const invite = result.data as { invite_sent?: boolean; invite_error?: string; status?: ApprovalStatus };
+      if (invite.status === 'ACTIVE') {
+        if (invite.invite_error) {
+          toast.error(invite.invite_error);
+        } else if (invite.invite_sent) {
+          toast.success('User created and invite sent');
+        } else {
+          toast.success('User created');
+        }
+      } else {
+        toast.success('User creation request created');
+      }
       closeDrawer();
     } catch (error) {
       toast.error(getApiError(error));
@@ -163,7 +180,27 @@ export function HRUserApprovalsPage() {
         return;
       }
 
-      toast.success('Approval request approved');
+      const invite = result.data as { invite_sent?: boolean; invite_error?: string };
+      if (invite.invite_error) {
+        toast.error(invite.invite_error);
+      } else if (invite.invite_sent) {
+        toast.success('Approval request approved and invite sent');
+      } else {
+        toast.success('Approval request approved');
+      }
+    } catch (error) {
+      toast.error(getApiError(error));
+    }
+  };
+
+  const handleResendInvite = async (id: string) => {
+    try {
+      const result = await resendInvite.mutateAsync({ id });
+      if (!result.available) {
+        toast.error('Backend endpoint not available yet');
+        return;
+      }
+      toast.success('Invite sent successfully');
     } catch (error) {
       toast.error(getApiError(error));
     }
@@ -195,14 +232,14 @@ export function HRUserApprovalsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
-          <h1 className="text-2xl font-bold">User Approval</h1>
+          <h1 className="text-xl font-bold sm:text-2xl">User Approval</h1>
           <p className="text-gray-500">
-            Collaborative workflow for HR to create users and IT staff to approve approvals.
+            IT creates users and tracks request status. HR approves or rejects pending requests.
           </p>
         </div>
-        <Button onClick={openDrawer} disabled={!listAvailable}>
+        <Button className="w-full sm:w-auto" onClick={openDrawer} disabled={!listAvailable}>
           Create New User
         </Button>
       </div>
@@ -240,12 +277,12 @@ export function HRUserApprovalsPage() {
                 key={req.id}
                 className="rounded-lg border border-gray-100 bg-white px-4 py-3"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex-1">
                     <p className="font-semibold text-gray-900">{req.employee_name}</p>
                     <p className="mt-0.5 text-sm text-gray-500">{req.employee_email}</p>
                     <p className="mt-1 text-xs text-gray-400">
-                      Requested by {req.requested_by_name} • {new Date(req.created_at).toLocaleDateString()}
+                      Requested by {req.requested_by_name} - {new Date(req.created_at).toLocaleDateString()}
                     </p>
                     {req.notes ? (
                       <p className="mt-1 text-sm text-gray-600">
@@ -257,13 +294,14 @@ export function HRUserApprovalsPage() {
                     <Badge variant={statusColors[req.status]}>{statusLabels[req.status]}</Badge>
                   </div>
                 </div>
-                {req.status === 'PENDING_HR' ? (
-                  <div className="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-3">
+                {canApproveRequests && req.status === 'PENDING_HR' ? (
+                  <div className="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3 sm:flex-row sm:justify-end">
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => openRejectModal(req)}
                       disabled={rejectApproval.isPending}
+                      className="w-full sm:w-auto"
                     >
                       Reject
                     </Button>
@@ -273,8 +311,23 @@ export function HRUserApprovalsPage() {
                       onClick={() => handleApprove(req.id)}
                       disabled={approveApproval.isPending}
                       isLoading={approveApproval.isPending}
+                      className="w-full sm:w-auto"
                     >
                       Approve
+                    </Button>
+                  </div>
+                ) : null}
+                {canApproveRequests && req.status === 'ACTIVE' ? (
+                  <div className="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3 sm:flex-row sm:justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleResendInvite(req.id)}
+                      disabled={resendInvite.isPending}
+                      isLoading={resendInvite.isPending}
+                      className="w-full sm:w-auto"
+                    >
+                      Resend Invite
                     </Button>
                   </div>
                 ) : null}
@@ -319,7 +372,7 @@ export function HRUserApprovalsPage() {
             required
           />
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="First Name"
               value={formData.first_name}

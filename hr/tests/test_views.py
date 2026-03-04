@@ -2,9 +2,13 @@
 import pytest
 from django.test import TestCase
 from datetime import date, timedelta
+from django.core import mail
+from django.test.utils import override_settings
 from rest_framework.test import APIClient
 from core.models import Assignment, EmployeeProfile, Client, Project, LegalEntity, Org, User
 from django.urls import reverse
+from hr.models import WeeklyFlight, UserInviteToken
+from leave.models import LeaveType
 
 
 class HRAssignmentViewTests(TestCase):
@@ -105,6 +109,42 @@ class HRAssignmentViewTests(TestCase):
         # Verify assignment was created in DB
         assignment = Assignment.objects.get(id=response.data['id'])
         self.assertEqual(assignment.employee, self.employee)
+
+    def test_create_assignment_rejects_cross_org_foreign_keys(self):
+        """Test that assignment create endpoint rejects cross-org references."""
+        other_org = Org.objects.create(name='Other Org')
+        other_legal_entity = LegalEntity.objects.create(
+            org=other_org,
+            name='Other Entity',
+            code='ENT02',
+        )
+        other_user = User.objects.create_user(
+            email='other.employee@example.com',
+            first_name='Other',
+            last_name='Employee',
+            password='testpass123'
+        )
+        other_employee = EmployeeProfile.objects.get(user=other_user)
+        other_employee.org = other_org
+        other_employee.primary_legal_entity = other_legal_entity
+        other_employee.role = EmployeeProfile.Role.EMPLOYEE
+        other_employee.save()
+
+        self.api_client.force_authenticate(user=self.admin_user)
+        payload = {
+            'employee': str(other_employee.id),
+            'legal_entity': str(self.legal_entity.id),
+            'client': str(self.client.id),
+            'project': str(self.project.id),
+            'policy': Assignment.Policy.CAPTURE_ONLY,
+            'start_date': '2026-02-01',
+            'end_date': '2026-02-28',
+            'is_active': True,
+        }
+
+        response = self.api_client.post('/api/hr/assignments/', payload, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('employee', response.data)
 
     def test_end_assignment_success(self):
         """Test ending an assignment successfully."""
@@ -479,6 +519,70 @@ def test_is_it_staff_permission_denies_non_it_user():
 
 
 @pytest.mark.django_db
+def test_it_staff_can_list_hr_legal_entities():
+    """IT staff should be able to fetch legal entities for provisioning form dropdowns."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Legal Entities IT')
+    entity_a = LegalEntity.objects.create(org=org, name='Entity A', code='ENTA1')
+    entity_b = LegalEntity.objects.create(org=org, name='Entity B', code='ENTB1')
+
+    other_org = Org.objects.create(name='Other Org Legal Entities IT')
+    other_entity = LegalEntity.objects.create(org=other_org, name='Other Entity', code='ENTO1')
+
+    it_user = User.objects.create_user(
+        email='itlegalentities@test.com',
+        first_name='IT',
+        last_name='Entities',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = entity_a
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    client.force_authenticate(user=it_user)
+    response = client.get('/api/hr/legal-entities/')
+
+    assert response.status_code == 200
+    results = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+    returned_ids = {row['id'] for row in results}
+
+    assert str(entity_a.id) in returned_ids
+    assert str(entity_b.id) in returned_ids
+    assert str(other_entity.id) not in returned_ids
+
+
+@pytest.mark.django_db
+def test_non_it_employee_cannot_list_hr_legal_entities():
+    """Regular employees (without IT flag) should still be denied."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Legal Entities Employee')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='ENTE1')
+
+    employee_user = User.objects.create_user(
+        email='employeelegalentities@test.com',
+        first_name='Regular',
+        last_name='Employee',
+        password='emp123'
+    )
+    employee_profile = EmployeeProfile.objects.get(user=employee_user)
+    employee_profile.org = org
+    employee_profile.primary_legal_entity = legal_entity
+    employee_profile.role = EmployeeProfile.Role.EMPLOYEE
+    employee_profile.is_it_staff = False
+    employee_profile.save()
+
+    client.force_authenticate(user=employee_user)
+    response = client.get('/api/hr/legal-entities/')
+
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
 def test_bulk_create_assignments_as_admin():
     """Test that HR admin can bulk create assignments."""
     client = APIClient()
@@ -547,6 +651,10 @@ def test_bulk_create_assignments_as_admin():
 
 
 @pytest.mark.django_db
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    FRONTEND_BASE_URL='http://localhost:5173'
+)
 def test_hr_creates_active_user():
     """Test that HR user creation results in ACTIVE status."""
     client = APIClient()
@@ -585,6 +693,16 @@ def test_hr_creates_active_user():
     assert response.status_code == 201
     assert response.data['status'] == 'ACTIVE'
     assert response.data['employee_email'] == 'newprovhr@test.com'
+    assert response.data.get('invite_sent') is True
+
+    created_user = User.objects.get(email='newprovhr@test.com')
+    created_profile = EmployeeProfile.objects.get(user=created_user)
+    created_invite = UserInviteToken.objects.filter(user=created_user)
+    assert created_user.is_active is False
+    assert created_profile.is_active is False
+    assert created_invite.count() == 1
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ['newprovhr@test.com']
 
 
 @pytest.mark.django_db
@@ -667,9 +785,18 @@ def test_it_creates_pending_user():
 
     assert response.status_code == 201
     assert response.data['status'] == 'PENDING_HR'
+    created_user = User.objects.get(email='newprovit@test.com')
+    created_profile = EmployeeProfile.objects.get(user=created_user)
+    assert created_user.is_active is False
+    assert created_profile.is_active is False
+    assert UserInviteToken.objects.filter(user=created_user).count() == 0
 
 
 @pytest.mark.django_db
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    FRONTEND_BASE_URL='http://localhost:5173'
+)
 def test_hr_can_approve_it_request():
     """Test that HR admin can approve IT-created user."""
     client = APIClient()
@@ -728,6 +855,477 @@ def test_hr_can_approve_it_request():
 
     assert approve_response.status_code == 200
     assert approve_response.data['status'] == 'ACTIVE'
+    assert approve_response.data.get('invite_sent') is True
+
+    created_user = User.objects.get(email='newapprove@test.com')
+    created_profile = EmployeeProfile.objects.get(user=created_user)
+    assert created_user.is_active is False
+    assert created_profile.is_active is False
+    assert UserInviteToken.objects.filter(user=created_user).count() == 1
+    assert len(mail.outbox) == 1
+
+
+@pytest.mark.django_db
+def test_set_password_endpoint_activates_user_from_invite():
+    """Setting password with valid invite token should activate account and profile."""
+    from hr.services import create_set_password_invite
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Set Password')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='SETPW')
+
+    user = User.objects.create_user(
+        email='setpassword@test.com',
+        first_name='Set',
+        last_name='Password',
+        password='temporary123',
+        is_active=False
+    )
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.EMPLOYEE
+    profile.is_active = False
+    profile.save()
+
+    invite, raw_token = create_set_password_invite(user=user, created_by=None)
+
+    response = client.post(
+        '/api/auth/set-password/',
+        {
+            'token': raw_token,
+            'password': 'NewStrongPass123!',
+            'password2': 'NewStrongPass123!'
+        },
+        format='json'
+    )
+
+    assert response.status_code == 200
+
+    user.refresh_from_db()
+    profile.refresh_from_db()
+    invite.refresh_from_db()
+
+    assert user.is_active is True
+    assert profile.is_active is True
+    assert invite.used_at is not None
+
+    login_response = client.post(
+        '/api/auth/login/',
+        {'email': user.email, 'password': 'NewStrongPass123!'},
+        format='json'
+    )
+    assert login_response.status_code == 200
+    assert 'token' in login_response.data
+
+
+@pytest.mark.django_db
+def test_set_password_endpoint_rejects_invalid_or_used_token():
+    """Set-password endpoint should reject invalid and already-used tokens."""
+    from hr.services import create_set_password_invite
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Bad Token')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='BADTK')
+
+    user = User.objects.create_user(
+        email='badtoken@test.com',
+        first_name='Bad',
+        last_name='Token',
+        password='temporary123',
+        is_active=False
+    )
+    profile = EmployeeProfile.objects.get(user=user)
+    profile.org = org
+    profile.primary_legal_entity = legal_entity
+    profile.role = EmployeeProfile.Role.EMPLOYEE
+    profile.is_active = False
+    profile.save()
+
+    invalid_response = client.post(
+        '/api/auth/set-password/',
+        {
+            'token': 'not-a-valid-token',
+            'password': 'NewStrongPass123!',
+            'password2': 'NewStrongPass123!'
+        },
+        format='json'
+    )
+    assert invalid_response.status_code == 400
+
+    _, raw_token = create_set_password_invite(user=user, created_by=None)
+    first_use = client.post(
+        '/api/auth/set-password/',
+        {
+            'token': raw_token,
+            'password': 'AnotherStrongPass123!',
+            'password2': 'AnotherStrongPass123!'
+        },
+        format='json'
+    )
+    assert first_use.status_code == 200
+
+    reused = client.post(
+        '/api/auth/set-password/',
+        {
+            'token': raw_token,
+            'password': 'SomeOtherPass123!',
+            'password2': 'SomeOtherPass123!'
+        },
+        format='json'
+    )
+    assert reused.status_code == 400
+
+
+@pytest.mark.django_db
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    FRONTEND_BASE_URL='http://localhost:5173'
+)
+def test_hr_admin_can_resend_invite_for_active_provisioning():
+    """HR admin should be able to resend invite for approved provisioning requests."""
+    from hr.models import UserProvisioning
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Resend Invite')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='RSINV')
+
+    hr_user = User.objects.create_user(
+        email='hrresend@test.com',
+        first_name='HR',
+        last_name='Resend',
+        password='hr123'
+    )
+    hr_profile = EmployeeProfile.objects.get(user=hr_user)
+    hr_profile.org = org
+    hr_profile.primary_legal_entity = legal_entity
+    hr_profile.role = EmployeeProfile.Role.ADMIN
+    hr_profile.save()
+
+    created_user = User.objects.create_user(
+        email='resend.user@test.com',
+        first_name='Resend',
+        last_name='User',
+        password='temp123',
+        is_active=False
+    )
+    created_profile = EmployeeProfile.objects.get(user=created_user)
+    created_profile.org = org
+    created_profile.primary_legal_entity = legal_entity
+    created_profile.role = EmployeeProfile.Role.EMPLOYEE
+    created_profile.is_active = False
+    created_profile.save()
+
+    provisioning = UserProvisioning.objects.create(
+        org=org,
+        requested_by=hr_profile,
+        employee_profile=created_profile,
+        status=UserProvisioning.Status.ACTIVE,
+        approved_by=hr_profile
+    )
+
+    client.force_authenticate(user=hr_user)
+    response = client.post(f'/api/hr/provisioning/{provisioning.id}/resend-invite/', {}, format='json')
+    assert response.status_code == 200
+    assert response.data['message'] == 'Invite sent successfully'
+    assert UserInviteToken.objects.filter(user=created_user).count() == 1
+    assert len(mail.outbox) == 1
+
+
+@pytest.mark.django_db
+def test_it_staff_cannot_resend_invite():
+    """IT staff should not access resend-invite endpoint."""
+    from hr.models import UserProvisioning
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Resend Denied')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='RSDNY')
+
+    it_user = User.objects.create_user(
+        email='itresend@test.com',
+        first_name='IT',
+        last_name='Resend',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = legal_entity
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    owner = User.objects.create_user(
+        email='owner.resend@test.com',
+        first_name='Owner',
+        last_name='Resend',
+        password='temp123',
+        is_active=False
+    )
+    owner_profile = EmployeeProfile.objects.get(user=owner)
+    owner_profile.org = org
+    owner_profile.primary_legal_entity = legal_entity
+    owner_profile.role = EmployeeProfile.Role.EMPLOYEE
+    owner_profile.is_active = False
+    owner_profile.save()
+
+    provisioning = UserProvisioning.objects.create(
+        org=org,
+        requested_by=owner_profile,
+        employee_profile=owner_profile,
+        status=UserProvisioning.Status.ACTIVE,
+        approved_by=None
+    )
+
+    client.force_authenticate(user=it_user)
+    response = client.post(f'/api/hr/provisioning/{provisioning.id}/resend-invite/', {}, format='json')
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_it_staff_can_view_status_of_users_they_created():
+    """IT should be able to list their own provisioning requests across statuses."""
+    from hr.models import UserProvisioning
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Provisioning Mine')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='MINE')
+
+    it_user = User.objects.create_user(
+        email='itmine@test.com',
+        first_name='IT',
+        last_name='Mine',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = legal_entity
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    other_it_user = User.objects.create_user(
+        email='itothermine@test.com',
+        first_name='Other',
+        last_name='IT',
+        password='it123'
+    )
+    other_it_profile = EmployeeProfile.objects.get(user=other_it_user)
+    other_it_profile.org = org
+    other_it_profile.primary_legal_entity = legal_entity
+    other_it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    other_it_profile.is_it_staff = True
+    other_it_profile.save()
+
+    pending_user = User.objects.create_user(
+        email='mine.pending@test.com',
+        first_name='Mine',
+        last_name='Pending',
+        password='u123'
+    )
+    pending_profile = EmployeeProfile.objects.get(user=pending_user)
+    pending_profile.org = org
+    pending_profile.primary_legal_entity = legal_entity
+    pending_profile.save()
+
+    active_user = User.objects.create_user(
+        email='mine.active@test.com',
+        first_name='Mine',
+        last_name='Active',
+        password='u123'
+    )
+    active_profile = EmployeeProfile.objects.get(user=active_user)
+    active_profile.org = org
+    active_profile.primary_legal_entity = legal_entity
+    active_profile.save()
+
+    rejected_user = User.objects.create_user(
+        email='mine.rejected@test.com',
+        first_name='Mine',
+        last_name='Rejected',
+        password='u123'
+    )
+    rejected_profile = EmployeeProfile.objects.get(user=rejected_user)
+    rejected_profile.org = org
+    rejected_profile.primary_legal_entity = legal_entity
+    rejected_profile.save()
+
+    foreign_user = User.objects.create_user(
+        email='mine.foreign@test.com',
+        first_name='Foreign',
+        last_name='Request',
+        password='u123'
+    )
+    foreign_profile = EmployeeProfile.objects.get(user=foreign_user)
+    foreign_profile.org = org
+    foreign_profile.primary_legal_entity = legal_entity
+    foreign_profile.save()
+
+    pending_record = UserProvisioning.objects.create(
+        org=org,
+        requested_by=it_profile,
+        employee_profile=pending_profile,
+        status=UserProvisioning.Status.PENDING_HR
+    )
+    active_record = UserProvisioning.objects.create(
+        org=org,
+        requested_by=it_profile,
+        employee_profile=active_profile,
+        status=UserProvisioning.Status.ACTIVE
+    )
+    rejected_record = UserProvisioning.objects.create(
+        org=org,
+        requested_by=it_profile,
+        employee_profile=rejected_profile,
+        status=UserProvisioning.Status.REJECTED
+    )
+    UserProvisioning.objects.create(
+        org=org,
+        requested_by=other_it_profile,
+        employee_profile=foreign_profile,
+        status=UserProvisioning.Status.PENDING_HR
+    )
+
+    client.force_authenticate(user=it_user)
+    response = client.get('/api/hr/provisioning/my-requests/')
+    assert response.status_code == 200
+
+    rows = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+    row_ids = {row['id'] for row in rows}
+    assert str(pending_record.id) in row_ids
+    assert str(active_record.id) in row_ids
+    assert str(rejected_record.id) in row_ids
+    assert len(row_ids) == 3
+
+    active_only = client.get('/api/hr/provisioning/my-requests/?status=ACTIVE')
+    assert active_only.status_code == 200
+    active_rows = (
+        active_only.data.get('results', active_only.data)
+        if isinstance(active_only.data, dict)
+        else active_only.data
+    )
+    assert len(active_rows) == 1
+    assert active_rows[0]['id'] == str(active_record.id)
+
+
+@pytest.mark.django_db
+def test_it_staff_cannot_view_hr_pending_approval_queue():
+    """IT should not access the HR-wide pending approval queue."""
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Provisioning Pending Queue')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='PENDQ')
+
+    it_user = User.objects.create_user(
+        email='itqueue@test.com',
+        first_name='IT',
+        last_name='Queue',
+        password='it123'
+    )
+    it_profile = EmployeeProfile.objects.get(user=it_user)
+    it_profile.org = org
+    it_profile.primary_legal_entity = legal_entity
+    it_profile.role = EmployeeProfile.Role.EMPLOYEE
+    it_profile.is_it_staff = True
+    it_profile.save()
+
+    client.force_authenticate(user=it_user)
+    response = client.get('/api/hr/provisioning/pending/')
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_hr_pending_queue_supports_status_filters():
+    """HR pending queue should support status filtering and ALL view."""
+    from hr.models import UserProvisioning
+
+    client = APIClient()
+
+    org = Org.objects.create(name='Test Org Provisioning Status Filter')
+    legal_entity = LegalEntity.objects.create(org=org, name='Entity', code='PSTAT')
+
+    admin_user = User.objects.create_user(
+        email='hrfilterpending@test.com',
+        first_name='HR',
+        last_name='Filter',
+        password='admin123'
+    )
+    admin_profile = EmployeeProfile.objects.get(user=admin_user)
+    admin_profile.org = org
+    admin_profile.primary_legal_entity = legal_entity
+    admin_profile.role = EmployeeProfile.Role.ADMIN
+    admin_profile.save()
+
+    pending_user = User.objects.create_user(
+        email='pending.filter@test.com',
+        first_name='Pending',
+        last_name='Filter',
+        password='tmp123'
+    )
+    pending_profile = EmployeeProfile.objects.get(user=pending_user)
+    pending_profile.org = org
+    pending_profile.primary_legal_entity = legal_entity
+    pending_profile.is_active = False
+    pending_profile.save()
+
+    active_user = User.objects.create_user(
+        email='active.filter@test.com',
+        first_name='Active',
+        last_name='Filter',
+        password='tmp123'
+    )
+    active_profile = EmployeeProfile.objects.get(user=active_user)
+    active_profile.org = org
+    active_profile.primary_legal_entity = legal_entity
+    active_profile.is_active = False
+    active_profile.save()
+
+    pending_record = UserProvisioning.objects.create(
+        org=org,
+        requested_by=admin_profile,
+        employee_profile=pending_profile,
+        status=UserProvisioning.Status.PENDING_HR
+    )
+    active_record = UserProvisioning.objects.create(
+        org=org,
+        requested_by=admin_profile,
+        employee_profile=active_profile,
+        status=UserProvisioning.Status.ACTIVE
+    )
+
+    client.force_authenticate(user=admin_user)
+
+    default_response = client.get('/api/hr/provisioning/pending/')
+    assert default_response.status_code == 200
+    default_rows = (
+        default_response.data.get('results', default_response.data)
+        if isinstance(default_response.data, dict)
+        else default_response.data
+    )
+    assert [row['id'] for row in default_rows] == [str(pending_record.id)]
+
+    active_only = client.get('/api/hr/provisioning/pending/?status=ACTIVE')
+    assert active_only.status_code == 200
+    active_rows = (
+        active_only.data.get('results', active_only.data)
+        if isinstance(active_only.data, dict)
+        else active_only.data
+    )
+    assert [row['id'] for row in active_rows] == [str(active_record.id)]
+
+    all_rows_response = client.get('/api/hr/provisioning/pending/?status=ALL')
+    assert all_rows_response.status_code == 200
+    all_rows = (
+        all_rows_response.data.get('results', all_rows_response.data)
+        if isinstance(all_rows_response.data, dict)
+        else all_rows_response.data
+    )
+    row_ids = {row['id'] for row in all_rows}
+    assert row_ids == {str(pending_record.id), str(active_record.id)}
 
 
 @pytest.mark.django_db
@@ -923,3 +1521,183 @@ def test_staff_directory_update_employee():
     # Verify update in DB
     emp.refresh_from_db()
     assert emp.role == EmployeeProfile.Role.MANAGER
+
+
+class HRLeaveTypeDetailSecurityTests(TestCase):
+    """Security tests for HR leave type detail endpoint."""
+
+    def setUp(self):
+        self.api_client = APIClient()
+
+        self.org = Org.objects.create(name='Leave Org A')
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name='Leave Entity A',
+            code='LEA'
+        )
+        self.admin_user = User.objects.create_user(
+            email='leave-admin-a@example.com',
+            first_name='Leave',
+            last_name='AdminA',
+            password='admin123'
+        )
+        self.admin = EmployeeProfile.objects.get(user=self.admin_user)
+        self.admin.org = self.org
+        self.admin.primary_legal_entity = self.legal_entity
+        self.admin.role = EmployeeProfile.Role.ADMIN
+        self.admin.save()
+
+        self.other_org = Org.objects.create(name='Leave Org B')
+        self.other_legal_entity = LegalEntity.objects.create(
+            org=self.other_org,
+            name='Leave Entity B',
+            code='LEB'
+        )
+        self.other_admin_user = User.objects.create_user(
+            email='leave-admin-b@example.com',
+            first_name='Leave',
+            last_name='AdminB',
+            password='admin123'
+        )
+        self.other_admin = EmployeeProfile.objects.get(user=self.other_admin_user)
+        self.other_admin.org = self.other_org
+        self.other_admin.primary_legal_entity = self.other_legal_entity
+        self.other_admin.role = EmployeeProfile.Role.ADMIN
+        self.other_admin.save()
+
+        self.other_leave_type = LeaveType.objects.create(
+            org=self.other_org,
+            name='Compassionate',
+            default_allowance_days=5,
+        )
+
+    def test_leave_type_detail_is_scoped_to_requester_org(self):
+        """Org admins must not access leave types from another organization."""
+        self.api_client.force_authenticate(user=self.admin_user)
+        response = self.api_client.get(f'/api/hr/leave/types/{self.other_leave_type.id}/')
+        self.assertEqual(response.status_code, 404)
+
+
+class WeeklyFlightViewTests(TestCase):
+    """Tests for weekly flight endpoints."""
+
+    def setUp(self):
+        self.api_client = APIClient()
+
+        self.org = Org.objects.create(name='Flight Org A')
+        self.legal_entity = LegalEntity.objects.create(
+            org=self.org,
+            name='Entity A',
+            code='ENTA'
+        )
+        self.admin_user = User.objects.create_user(
+            email='flight-admin-a@example.com',
+            first_name='Flight',
+            last_name='AdminA',
+            password='admin123'
+        )
+        self.admin = EmployeeProfile.objects.get(user=self.admin_user)
+        self.admin.org = self.org
+        self.admin.primary_legal_entity = self.legal_entity
+        self.admin.role = EmployeeProfile.Role.ADMIN
+        self.admin.save()
+
+        self.employee_user = User.objects.create_user(
+            email='flight-employee-a@example.com',
+            first_name='Alpha',
+            last_name='Employee',
+            password='emp123'
+        )
+        self.employee = EmployeeProfile.objects.get(user=self.employee_user)
+        self.employee.org = self.org
+        self.employee.primary_legal_entity = self.legal_entity
+        self.employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.employee.save()
+
+        self.other_org = Org.objects.create(name='Flight Org B')
+        self.other_legal_entity = LegalEntity.objects.create(
+            org=self.other_org,
+            name='Entity B',
+            code='ENTB'
+        )
+        self.other_admin_user = User.objects.create_user(
+            email='flight-admin-b@example.com',
+            first_name='Flight',
+            last_name='AdminB',
+            password='admin123'
+        )
+        self.other_admin = EmployeeProfile.objects.get(user=self.other_admin_user)
+        self.other_admin.org = self.other_org
+        self.other_admin.primary_legal_entity = self.other_legal_entity
+        self.other_admin.role = EmployeeProfile.Role.ADMIN
+        self.other_admin.save()
+
+        self.other_employee_user = User.objects.create_user(
+            email='flight-employee-b@example.com',
+            first_name='Beta',
+            last_name='Employee',
+            password='emp123'
+        )
+        self.other_employee = EmployeeProfile.objects.get(user=self.other_employee_user)
+        self.other_employee.org = self.other_org
+        self.other_employee.primary_legal_entity = self.other_legal_entity
+        self.other_employee.role = EmployeeProfile.Role.EMPLOYEE
+        self.other_employee.save()
+
+        self.week_start = date(2026, 2, 23)  # Monday
+        self.org_a_flight = WeeklyFlight.objects.create(
+            org=self.org,
+            week_start=self.week_start,
+            employee=self.employee,
+            employee_name=self.employee.user.get_full_name(),
+            destination='Lagos',
+            cost='100000.00',
+        )
+        self.org_b_flight = WeeklyFlight.objects.create(
+            org=self.other_org,
+            week_start=self.week_start,
+            employee=self.other_employee,
+            employee_name=self.other_employee.user.get_full_name(),
+            destination='Abuja',
+            cost='120000.00',
+        )
+
+    def test_flight_detail_is_scoped_to_requester_org(self):
+        """Test org admins cannot access another org's flight detail."""
+        self.api_client.force_authenticate(user=self.admin_user)
+        response = self.api_client.get(f'/api/hr/flights/{self.org_b_flight.id}/')
+        self.assertEqual(response.status_code, 404)
+
+    def test_create_flight_sets_org_and_employee_name(self):
+        """Test POST /api/hr/flights/ sets required model fields."""
+        self.api_client.force_authenticate(user=self.admin_user)
+        payload = {
+            'week_start': self.week_start.isoformat(),
+            'employee': str(self.employee.id),
+            'destination': 'Port Harcourt',
+            'cost': '50000.00',
+        }
+
+        response = self.api_client.post('/api/hr/flights/', payload, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertIn('id', response.data)
+
+        created = WeeklyFlight.objects.get(id=response.data['id'])
+        self.assertEqual(created.org, self.org)
+        self.assertEqual(created.employee, self.employee)
+        self.assertEqual(created.employee_name, self.employee.user.get_full_name())
+        self.assertEqual(created.week_start, self.week_start)
+
+    def test_create_flight_rejects_cross_org_employee(self):
+        """Test POST /api/hr/flights/ rejects employee from another org."""
+        self.api_client.force_authenticate(user=self.admin_user)
+        payload = {
+            'week_start': self.week_start.isoformat(),
+            'employee': str(self.other_employee.id),
+            'destination': 'Kano',
+            'cost': '35000.00',
+        }
+
+        response = self.api_client.post('/api/hr/flights/', payload, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('employee', response.data)

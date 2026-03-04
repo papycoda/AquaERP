@@ -3,7 +3,7 @@ from datetime import datetime
 
 from rest_framework import generics, status
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, BasePermission
+from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from decimal import Decimal
 from django.db.models import Q, Sum
@@ -20,7 +20,7 @@ from .serializers import (
     HRPeopleSerializer,
     HRPeopleUpdateSerializer,
     HRLeaveTypeSerializer,
-    HRLeaveBalanceDetailSerializer,
+    HRLeaveBalanceSerializer,
     HRLeaveBalanceAdjustSerializer,
     HRAssignmentSerializer,
     HRAssignmentCreateSerializer,
@@ -32,10 +32,12 @@ from .serializers import (
     CreateUserRequestSerializer,
     ProvisioningApproveSerializer,
     WeeklyFlightSerializer,
+    WeeklyFlightListCreateSerializer,
     WeeklyFlightBulkSerializer,
     WeeklyFlightBulkResponseSerializer,
     EmployeeOffboardSerializer,
 )
+from .services import create_and_send_set_password_invite
 
 
 class HRPeopleListView(generics.ListAPIView):
@@ -97,9 +99,11 @@ class HRPeopleListView(generics.ListAPIView):
 
 class HRLegalEntityListView(generics.ListAPIView):
     """
-    List legal entities in the organization (HR/Manager).
+    List legal entities in the organization (HR/Manager/IT staff).
+
+    IT staff needs this to select a company when creating provisioning requests.
     """
-    permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    permission_classes = [IsAuthenticated, IsITStaffOrManagerOrAdmin]
     serializer_class = LegalEntitySerializer
     pagination_class = None
 
@@ -308,7 +312,11 @@ class HRLeaveTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated, IsOrgAdmin]
     serializer_class = HRLeaveTypeSerializer
     lookup_field = 'id'
-    queryset = LeaveType.objects.all()
+
+    def get_queryset(self):
+        """Restrict leave type detail operations to the requester's organization."""
+        employee = self.request.user.employee_profile
+        return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
     @extend_schema(
         summary='Get leave type details',
@@ -337,7 +345,7 @@ class HRLeaveBalanceListView(generics.ListAPIView):
     List all leave balances in the organization (HR only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
-    serializer_class = HRLeaveBalanceDetailSerializer
+    serializer_class = HRLeaveBalanceSerializer
 
     @extend_schema(
         summary='List all leave balances (HR)',
@@ -382,7 +390,7 @@ class HRLeaveBalanceDetailView(generics.RetrieveAPIView):
     Retrieve detailed leave balance for a specific employee and type (HR only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
-    serializer_class = HRLeaveBalanceDetailSerializer
+    serializer_class = HRLeaveBalanceSerializer
     lookup_field = 'id'
 
     @extend_schema(
@@ -401,7 +409,7 @@ class HRLeaveBalanceDetailView(generics.RetrieveAPIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        serializer = HRLeaveBalanceDetailSerializer(balance)
+        serializer = HRLeaveBalanceSerializer(balance)
         return Response(serializer.data)
 
 
@@ -468,7 +476,7 @@ class HRLeaveBalanceAdjustView(generics.GenericAPIView):
         )
 
         # Return updated balance
-        response_serializer = HRLeaveBalanceDetailSerializer(balance)
+        response_serializer = HRLeaveBalanceSerializer(balance)
         return Response(response_serializer.data)
 
 
@@ -820,7 +828,8 @@ class ProvisioningCreateView(generics.GenericAPIView):
             first_name=data['first_name'],
             last_name=data['last_name'],
             birth_date=data.get('birth_date'),
-            password=random_password
+            password=random_password,
+            is_active=False,
         )
 
         # EmployeeProfile is auto-created by signal, get it and update
@@ -835,7 +844,7 @@ class ProvisioningCreateView(generics.GenericAPIView):
         employee_profile.department = department
         employee_profile.role = data.get('role', EmployeeProfile.Role.EMPLOYEE)
         employee_profile.is_it_staff = data.get('is_it_staff', False)
-        employee_profile.is_active = is_it is False  # Active immediately for HR, pending for IT
+        employee_profile.is_active = False
         employee_profile.save()
 
         # Determine provisioning status
@@ -872,9 +881,27 @@ class ProvisioningCreateView(generics.GenericAPIView):
             }
         )
 
+        invite_sent = False
+        invite_error = None
+        if not is_it:
+            try:
+                create_and_send_set_password_invite(
+                    user=user,
+                    created_by=requester
+                )
+                invite_sent = True
+            except Exception:
+                invite_error = 'Account approved, but invite email failed. Use resend invite.'
+
         response_serializer = UserProvisioningSerializer(provisioning)
+        response_data = response_serializer.data
+        if not is_it:
+            response_data['invite_sent'] = invite_sent
+            if invite_error:
+                response_data['invite_error'] = invite_error
+
         return Response(
-            response_serializer.data,
+            response_data,
             status=status.HTTP_201_CREATED
         )
 
@@ -894,13 +921,112 @@ class ProvisioningPendingListView(generics.ListAPIView):
         employee = self.request.user.employee_profile
         from hr.models import UserProvisioning
 
-        return UserProvisioning.objects.filter(
-            org=employee.org,
-            status=UserProvisioning.Status.PENDING_HR
-        ).select_related(
+        queryset = UserProvisioning.objects.filter(org=employee.org)
+
+        status_filter = (self.request.query_params.get('status') or '').strip().upper()
+        valid_statuses = {choice[0] for choice in UserProvisioning.Status.choices}
+        if status_filter in valid_statuses:
+            queryset = queryset.filter(status=status_filter)
+        elif status_filter != 'ALL':
+            queryset = queryset.filter(status=UserProvisioning.Status.PENDING_HR)
+
+        return queryset.select_related(
             'requested_by__user',
             'employee_profile__user'
         ).order_by('-created_at')
+
+
+class ProvisioningMyRequestsView(generics.ListAPIView):
+    """
+    List provisioning requests created by the current requester.
+
+    This lets IT staff track status changes for users they created without
+    granting access to the full HR approval queue.
+    """
+    permission_classes = [IsAuthenticated, IsITStaffOrManagerOrAdmin]
+    serializer_class = UserProvisioningSerializer
+
+    @extend_schema(
+        summary='List my provisioning requests',
+        description='List provisioning requests created by the current user'
+    )
+    def get_queryset(self):
+        requester = get_fresh_employee_profile(self.request.user)
+        queryset = UserProvisioning.objects.filter(
+            org=requester.org,
+            requested_by=requester
+        )
+
+        status_filter = self.request.query_params.get('status')
+        valid_statuses = {choice[0] for choice in UserProvisioning.Status.choices}
+        if status_filter in valid_statuses:
+            queryset = queryset.filter(status=status_filter)
+
+        return queryset.select_related(
+            'requested_by__user',
+            'employee_profile__user'
+        ).order_by('-created_at', '-id')
+
+
+class ProvisioningResendInviteView(generics.GenericAPIView):
+    """Resend password setup invite for an approved provisioning request."""
+
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = ProvisioningApproveSerializer
+
+    @extend_schema(
+        summary='Resend provisioning invite',
+        description='Resend password setup invite for an approved user'
+    )
+    def post(self, request, id):
+        from audit.services import log_action
+        from hr.models import UserProvisioning
+
+        hr_employee = request.user.employee_profile
+
+        try:
+            provisioning = UserProvisioning.objects.select_related('employee_profile__user').get(
+                id=id,
+                org=hr_employee.org,
+                status=UserProvisioning.Status.ACTIVE
+            )
+        except UserProvisioning.DoesNotExist:
+            return Response(
+                {'error': 'Approved provisioning request not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        try:
+            create_and_send_set_password_invite(
+                user=provisioning.employee_profile.user,
+                created_by=hr_employee
+            )
+            invite_sent = True
+            invite_error = None
+        except Exception:
+            invite_sent = False
+            invite_error = 'Invite email failed to send. Please verify SMTP configuration.'
+
+        log_action(
+            org=hr_employee.org,
+            actor=hr_employee,
+            action='resend_user_provisioning_invite',
+            entity_type='UserProvisioning',
+            entity_id=provisioning.id,
+            before={},
+            after={
+                'status': provisioning.status,
+                'invite_sent': invite_sent
+            }
+        )
+
+        if not invite_sent:
+            return Response(
+                {'error': invite_error},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
+        return Response({'message': 'Invite sent successfully'})
 
 
 class ProvisioningApproveView(generics.GenericAPIView):
@@ -940,9 +1066,24 @@ class ProvisioningApproveView(generics.GenericAPIView):
         provisioning.approved_at = timezone.now()
         provisioning.save()
 
-        # Activate employee
-        provisioning.employee_profile.is_active = True
-        provisioning.employee_profile.save()
+        # Keep account inactive until user sets password via invite link.
+        user = provisioning.employee_profile.user
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+
+        provisioning.employee_profile.is_active = False
+        provisioning.employee_profile.save(update_fields=['is_active'])
+
+        invite_sent = False
+        invite_error = None
+        try:
+            create_and_send_set_password_invite(
+                user=user,
+                created_by=hr_employee
+            )
+            invite_sent = True
+        except Exception:
+            invite_error = 'Approval succeeded, but invite email failed. Use resend invite.'
 
         # Audit log
         log_action(
@@ -952,11 +1093,18 @@ class ProvisioningApproveView(generics.GenericAPIView):
             entity_type='UserProvisioning',
             entity_id=provisioning.id,
             before={'status': UserProvisioning.Status.PENDING_HR},
-            after={'status': UserProvisioning.Status.ACTIVE}
+            after={
+                'status': UserProvisioning.Status.ACTIVE,
+                'invite_sent': invite_sent
+            }
         )
 
         response_serializer = UserProvisioningSerializer(provisioning)
-        return Response(response_serializer.data)
+        response_data = response_serializer.data
+        response_data['invite_sent'] = invite_sent
+        if invite_error:
+            response_data['invite_error'] = invite_error
+        return Response(response_data)
 
 
 class ProvisioningRejectView(generics.GenericAPIView):
@@ -1031,6 +1179,12 @@ class WeeklyFlightListView(generics.ListCreateAPIView):
         summary='List weekly flights',
         description='Retrieve all flight bookings for a specific week'
     )
+    def get_serializer_class(self):
+        """Return appropriate serializer based on request method."""
+        if self.request.method == 'POST':
+            return WeeklyFlightListCreateSerializer
+        return WeeklyFlightSerializer
+
     def get_queryset(self):
         """Filter flights by org and week_start."""
         employee = self.request.user.employee_profile
@@ -1045,6 +1199,24 @@ class WeeklyFlightListView(generics.ListCreateAPIView):
 
         return queryset
 
+    @extend_schema(
+        summary='Create weekly flight',
+        description='Create a single weekly flight booking'
+    )
+    def post(self, request, *args, **kwargs):
+        """Create a new flight booking for the requester org."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        employee = serializer.validated_data['employee']
+        flight = serializer.save(
+            org=request.user.employee_profile.org,
+            employee_name=employee.user.get_full_name(),
+        )
+
+        response_serializer = WeeklyFlightSerializer(flight)
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
 
 class WeeklyFlightDetailView(generics.RetrieveUpdateDestroyAPIView):
     """
@@ -1053,7 +1225,11 @@ class WeeklyFlightDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated, IsOrgAdmin]
     serializer_class = WeeklyFlightSerializer
     lookup_field = 'id'
-    queryset = WeeklyFlight.objects.all()
+
+    def get_queryset(self):
+        """Restrict flight detail operations to the requester's organization."""
+        employee = self.request.user.employee_profile
+        return WeeklyFlight.objects.filter(org=employee.org).select_related('employee__user')
 
     @extend_schema(
         summary='Get flight details',

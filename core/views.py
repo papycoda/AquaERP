@@ -12,6 +12,7 @@ from .models import Client, Project, ClientSite, Assignment, EmployeeProfile
 from .auth_provisioning import ensure_user_employee_profile
 from .serializers import (
     UserSerializer, CurrentUserSerializer, AssignmentDetailSerializer,
+    SetPasswordSerializer,
     ClientSerializer, ClientCreateUpdateSerializer,
     ProjectSerializer, ProjectCreateUpdateSerializer,
     ClientSiteSerializer, ClientSiteCreateUpdateSerializer,
@@ -68,6 +69,64 @@ class AuthLoginView(generics.GenericAPIView):
             'token': token.key,
             'user': serializer.data
         })
+
+
+class AuthSetPasswordView(generics.GenericAPIView):
+    """Set password using a one-time invite token."""
+
+    permission_classes = [AllowAny]
+    serializer_class = SetPasswordSerializer
+
+    @extend_schema(
+        summary='Set password from invite',
+        description='Set password using a one-time invite token'
+    )
+    def post(self, request):
+        from audit.services import log_action
+        from hr.models import UserInviteToken
+        from hr.services import consume_set_password_invite
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        token = serializer.validated_data['token']
+        password = serializer.validated_data['password']
+
+        invite = consume_set_password_invite(token)
+        if invite is None:
+            return Response(
+                {'error': 'Invalid or expired invite token'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        user = invite.user
+        user.set_password(password)
+        user.is_active = True
+        user.save(update_fields=['password', 'is_active'])
+
+        employee = getattr(user, 'employee_profile', None)
+        if employee:
+            employee.is_active = True
+            employee.save(update_fields=['is_active'])
+
+            log_action(
+                org=employee.org,
+                actor=None,
+                action='set_password_from_invite',
+                entity_type='User',
+                entity_id=user.id,
+                before={'is_active': False},
+                after={'is_active': True}
+            )
+
+        # Invalidate any outstanding password setup invites for this user.
+        UserInviteToken.objects.filter(
+            user=user,
+            purpose=UserInviteToken.Purpose.SET_PASSWORD,
+            used_at__isnull=True,
+        ).update(used_at=timezone.now())
+
+        return Response({'message': 'Password set successfully'})
 
 
 class AuthLogoutView(generics.GenericAPIView):

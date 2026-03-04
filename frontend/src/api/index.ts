@@ -46,6 +46,11 @@ export const authApi = {
   getCurrentUser: async () => {
     const response = await api.get<CurrentUser>('/auth/me/');
     return response.data;
+  },
+
+  setPassword: async (token: string, password: string, password2: string) => {
+    const response = await api.post<{ message: string }>('/auth/set-password/', { token, password, password2 });
+    return response.data;
   }
 };
 
