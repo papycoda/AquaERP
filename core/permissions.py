@@ -7,12 +7,16 @@ def get_fresh_employee_profile(user):
     """
     Fetch a fresh EmployeeProfile from DB to avoid stale cached user.employee_profile
     instances held on long-lived User objects (common in tests with force_authenticate).
+
+    Returns None if user is not authenticated or has no EmployeeProfile.
+    Superusers without a profile also return None - they should have a profile created
+    or use admin interface for employee operations.
     """
     if not user or not user.is_authenticated:
         return None
 
     try:
-        return EmployeeProfile.objects.select_related('org', 'manager').get(user_id=user.id)
+        return EmployeeProfile.objects.select_related('org', 'manager', 'user').get(user_id=user.id)
     except EmployeeProfile.DoesNotExist:
         return None
 

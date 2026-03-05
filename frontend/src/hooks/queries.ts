@@ -635,11 +635,10 @@ export function useHrAssignmentsList(filters?: Record<string, string | boolean |
 export function usePendingProvisioning(statusFilter?: 'ALL' | 'PENDING_HR' | 'ACTIVE' | 'REJECTED') {
   const canReadPendingProvisioning = isAdmin();
   const effectiveStatus = statusFilter || (canReadPendingProvisioning ? 'PENDING_HR' : 'ALL');
+  const provisioningScope = canReadPendingProvisioning ? 'pending' : 'mine';
 
   return useQuery({
-    queryKey: canReadPendingProvisioning
-      ? queryKeys.hrPendingProvisioningByStatus(effectiveStatus)
-      : queryKeys.hrMyProvisioningByStatus(effectiveStatus),
+    queryKey: ['hr', 'provisioning', provisioningScope, effectiveStatus, canReadPendingProvisioning],
     queryFn: () =>
       canReadPendingProvisioning
         ? opsApi.hr.listPendingProvisioning(effectiveStatus)

@@ -5,10 +5,11 @@ from drf_spectacular.utils import extend_schema
 from .models import ExceptionFlag
 from .serializers import ExceptionFlagSerializer, ExceptionResolveSerializer
 from .services import list_manager_exceptions, resolve_exception
-from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
+from core.permissions import IsManagerOrAdmin
+from core.mixins import EmployeeRequiredMixin
 
 
-class ExceptionListView(generics.ListAPIView):
+class ExceptionListView(EmployeeRequiredMixin, generics.ListAPIView):
     """
     List exceptions (own or team's if manager).
     """
@@ -21,18 +22,15 @@ class ExceptionListView(generics.ListAPIView):
         description='Retrieve exceptions (own or team if manager), optionally filtered by status'
     )
     def get_queryset(self):
-        employee = get_fresh_employee_profile(self.request.user)
-        if not employee:
-            return ExceptionFlag.objects.none()
-
+        # self.employee is guaranteed to be non-None due to EmployeeRequiredMixin
         # Managers can see their team's exceptions
-        if employee.role == employee.Role.MANAGER or employee.role == employee.Role.ADMIN:
-            queryset = list_manager_exceptions(employee)
+        if self.employee.role == self.employee.Role.MANAGER or self.employee.role == self.employee.Role.ADMIN:
+            queryset = list_manager_exceptions(self.employee)
         else:
             # Employees see only their own exceptions
             queryset = ExceptionFlag.objects.filter(
-                org=employee.org,
-                employee=employee
+                org=self.employee.org,
+                employee=self.employee
             )
 
         # Filter by status if provided
@@ -43,7 +41,7 @@ class ExceptionListView(generics.ListAPIView):
         return queryset.select_related('employee__user', 'manager__user', 'resolved_by__user').order_by('-id')
 
 
-class ExceptionDetailView(generics.RetrieveAPIView):
+class ExceptionDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
     """
     Get specific exception by ID.
     """
@@ -56,23 +54,18 @@ class ExceptionDetailView(generics.RetrieveAPIView):
         description='Retrieve specific exception by ID'
     )
     def get(self, request, id):
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to view this exception'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        # self.employee is guaranteed to be non-None due to EmployeeRequiredMixin
         try:
-            flag = ExceptionFlag.objects.get(id=id, org=employee.org)
+            flag = ExceptionFlag.objects.get(id=id, org=self.employee.org)
         except ExceptionFlag.DoesNotExist:
             return Response(
                 {'error': 'Exception not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        is_self = flag.employee == employee
-        is_manager = flag.employee.manager == employee
-        is_admin = employee.role == employee.Role.ADMIN
+        is_self = flag.employee == self.employee
+        is_manager = flag.employee.manager == self.employee
+        is_admin = self.employee.role == self.employee.Role.ADMIN
         if not (is_self or is_manager or is_admin):
             return Response(
                 {'error': 'You are not authorized to view this exception'},
@@ -83,7 +76,7 @@ class ExceptionDetailView(generics.RetrieveAPIView):
         return Response(serializer.data)
 
 
-class ExceptionResolveView(generics.GenericAPIView):
+class ExceptionResolveView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Resolve exception (manager only).
     """
@@ -97,12 +90,8 @@ class ExceptionResolveView(generics.GenericAPIView):
         serializer = ExceptionResolveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        resolver = get_fresh_employee_profile(request.user)
-        if not resolver:
-            return Response(
-                {'error': 'You are not authorized to resolve this exception'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        # self.employee is guaranteed to be non-None due to EmployeeRequiredMixin
+        resolver = self.employee
 
         try:
             flag = ExceptionFlag.objects.get(id=id, org=resolver.org)

@@ -43,7 +43,21 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       clearAuth();
       window.location.href = '/login';
+      return Promise.reject(error);
     }
+
+    // Handle 403 Forbidden due to missing employee profile - stale token
+    // This happens when token exists but user has no EmployeeProfile (deleted user, etc.)
+    if (error.response?.status === 403) {
+      const data = error.response?.data as Record<string, unknown> | undefined;
+      const errorMsg = typeof data === 'object' ? data?.error as string | undefined : undefined;
+      if (errorMsg?.includes('Employee profile') || errorMsg?.includes('employee profile')) {
+        clearAuth();
+        window.location.href = '/login';
+        return Promise.reject(error);
+      }
+    }
+
     return Promise.reject(error);
   }
 );

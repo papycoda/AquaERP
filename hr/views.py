@@ -6,12 +6,12 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from decimal import Decimal
-from django.db.models import Q
 from django.contrib.auth import get_user_model
 
 from core.models import EmployeeProfile, LegalEntity, Assignment
 from core.permissions import IsOrgAdmin, IsManagerOrAdmin, IsITStaffOrManagerOrAdmin, get_fresh_employee_profile
 from core.serializers import LegalEntitySerializer
+from core.mixins import EmployeeFilterMixin
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
 from hr.models import UserProvisioning, WeeklyFlight
@@ -40,61 +40,21 @@ from .serializers import (
 from .services import create_and_send_set_password_invite
 
 
-class HRPeopleListView(generics.ListAPIView):
+class HRPeopleListView(EmployeeFilterMixin, generics.ListAPIView):
     """
     List all people in the organization (HR/Manager only).
     Supports search by name, email, department, and role filtering.
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
     serializer_class = HRPeopleSerializer
+    include_manager_filter = True  # Enable manager_id filtering
 
     @extend_schema(
         summary='List people directory',
         description='Retrieve all employees in the organization with optional filters'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
-        queryset = EmployeeProfile.objects.filter(
-            org=employee.org
-        ).select_related(
-            'user', 'department', 'primary_legal_entity', 'manager__user'
-        ).order_by('user__first_name', 'user__last_name', 'id')
-
-        # Search parameter
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search) |
-                Q(user__last_name__icontains=search) |
-                Q(user__email__icontains=search)
-            )
-
-        # Legal entity filter
-        legal_entity = self.request.query_params.get('legal_entity')
-        if legal_entity:
-            queryset = queryset.filter(primary_legal_entity_id=legal_entity)
-
-        # Department filter
-        department = self.request.query_params.get('department')
-        if department:
-            queryset = queryset.filter(department_id=department)
-
-        # Role filter
-        role = self.request.query_params.get('role')
-        if role:
-            queryset = queryset.filter(role=role)
-
-        # Active status filter
-        is_active = self.request.query_params.get('is_active')
-        if is_active is not None:
-            queryset = queryset.filter(is_active=is_active.lower() == 'true')
-
-        # Manager filter
-        manager_id = self.request.query_params.get('manager_id')
-        if manager_id:
-            queryset = queryset.filter(manager_id=manager_id)
-
-        return queryset
+        return self.apply_filters(self.get_base_queryset())
 
 
 class HRLegalEntityListView(generics.ListAPIView):
@@ -165,7 +125,7 @@ class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
         return Response(response_serializer.data)
 
 
-class StaffDirectoryListView(generics.ListAPIView):
+class StaffDirectoryListView(EmployeeFilterMixin, generics.ListAPIView):
     """
     Cross-organization staff directory for HR Admins.
     Shows employees across all legal entities within the organization.
@@ -173,49 +133,14 @@ class StaffDirectoryListView(generics.ListAPIView):
     """
     permission_classes = [IsAuthenticated, IsOrgAdmin]
     serializer_class = HRPeopleSerializer
+    # include_manager_filter defaults to False
 
     @extend_schema(
         summary='Staff directory (cross-org)',
         description='List all employees across all legal entities (HR Admin only)'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
-        queryset = EmployeeProfile.objects.filter(
-            org=employee.org
-        ).select_related(
-            'user', 'department', 'primary_legal_entity', 'manager__user'
-        ).order_by('user__first_name', 'user__last_name', 'id')
-
-        # Search parameter
-        search = self.request.query_params.get('search', '').strip()
-        if search:
-            queryset = queryset.filter(
-                Q(user__first_name__icontains=search) |
-                Q(user__last_name__icontains=search) |
-                Q(user__email__icontains=search)
-            )
-
-        # Legal entity filter
-        legal_entity = self.request.query_params.get('legal_entity')
-        if legal_entity:
-            queryset = queryset.filter(primary_legal_entity_id=legal_entity)
-
-        # Department filter
-        department = self.request.query_params.get('department')
-        if department:
-            queryset = queryset.filter(department_id=department)
-
-        # Role filter
-        role = self.request.query_params.get('role')
-        if role:
-            queryset = queryset.filter(role=role)
-
-        # Active status filter
-        is_active = self.request.query_params.get('is_active')
-        if is_active is not None:
-            queryset = queryset.filter(is_active=is_active.lower() == 'true')
-
-        return queryset
+        return self.apply_filters(self.get_base_queryset())
 
 
 class StaffDirectoryDetailView(generics.RetrieveUpdateAPIView):

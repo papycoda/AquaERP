@@ -52,6 +52,7 @@ export function HRWeeklyReportPage() {
       : [];
   const flightsAvailable = weeklyFlights.data?.available !== false;
   const flightsTotalCost = flights.reduce((sum, flight) => sum + Number(flight.cost || 0), 0);
+  const formatBirthDate = (birthDate?: string | null) => (birthDate ? formatDate(birthDate) : 'N/A');
 
   // Computed data
   const reportData = useMemo(() => {
@@ -176,7 +177,7 @@ ${flights.length > 0
 - Pending: ${reportData.leaveSummary.pending}
 
 ## Upcoming Birthdays
-${reportData.upcomingBirthdays.map(b => `- ${b.user?.full_name || b.id} (${formatDate(b.user?.birth_date!)})`).join('\n')}
+${reportData.upcomingBirthdays.map(b => `- ${b.user?.full_name || b.id} (${formatBirthDate(b.user?.birth_date)})`).join('\n')}
 
 ## New Hires
 ${reportData.newHires.map(h => `- ${h.user?.full_name || h.id} - Started ${formatDate(h.created_at!)}`).join('\n')}
@@ -374,7 +375,7 @@ ${flightsSummary}`);
           <div className="flex flex-wrap gap-2">
             {reportData.upcomingBirthdays.map(b => (
               <span key={b.id} className="px-3 py-1 bg-purple-50 text-purple-700 rounded-full text-sm">
-                {b.user?.full_name || b.id} ({formatDate(b.user?.birth_date!)})
+                {b.user?.full_name || b.id} ({formatBirthDate(b.user?.birth_date)})
               </span>
             ))}
           </div>

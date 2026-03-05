@@ -116,7 +116,7 @@ export function isManagerOrAdmin(): boolean {
  */
 export function isITStaff(): boolean {
   const user = getUser();
-  return (user as any)?.employee_profile?.is_it_staff === true;
+  return user?.employee_profile?.is_it_staff === true;
 }
 
 /**

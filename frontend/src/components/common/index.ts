@@ -1,6 +1,6 @@
 export { AppShell } from './AppShell';
 export { Button } from './Button';
-export { Input, Textarea, Select } from './Input';
+export { Input, Textarea, Select, PasswordInput } from './Input';
 export { Card, StatCard } from './Card';
 export { Modal } from './Modal';
 export { NotAvailableBanner } from './NotAvailableBanner';

@@ -7,12 +7,13 @@ from datetime import datetime
 from .models import Timesheet
 from .serializers import TimesheetDetailSerializer, TimesheetListSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
-from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
+from core.permissions import IsManagerOrAdmin
+from core.mixins import EmployeeRequiredMixin
 from audit.services import log_action
 from core.models import EmployeeProfile
 
 
-class CurrentTimesheetView(generics.GenericAPIView):
+class CurrentTimesheetView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Get or create current week's timesheet for employee.
     """
@@ -24,15 +25,9 @@ class CurrentTimesheetView(generics.GenericAPIView):
     )
     def get(self, request):
         from datetime import date
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to view timesheets'},
-                status=status.HTTP_403_FORBIDDEN
-            )
         week_start = get_week_start(date.today())
 
-        timesheet = get_or_create_timesheet(employee, week_start)
+        timesheet = get_or_create_timesheet(self.employee, week_start)
         timesheet = recompute_timesheet(timesheet)
 
         serializer = TimesheetDetailSerializer(timesheet)
@@ -40,7 +35,7 @@ class CurrentTimesheetView(generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class ManagerSubmittedTimesheetListView(generics.ListAPIView):
+class ManagerSubmittedTimesheetListView(EmployeeRequiredMixin, generics.ListAPIView):
     """
     List submitted timesheets for a manager's direct reports.
     """
@@ -53,13 +48,10 @@ class ManagerSubmittedTimesheetListView(generics.ListAPIView):
         description='Retrieve submitted timesheets for manager direct reports, optionally by week_start'
     )
     def get_queryset(self):
-        manager = get_fresh_employee_profile(self.request.user)
-        if not manager:
-            return Timesheet.objects.none()
-        direct_reports = EmployeeProfile.objects.filter(org=manager.org, manager=manager)
+        direct_reports = EmployeeProfile.objects.filter(org=self.employee.org, manager=self.employee)
 
         queryset = Timesheet.objects.filter(
-            org=manager.org,
+            org=self.employee.org,
             employee__in=direct_reports,
             status=Timesheet.Status.SUBMITTED
         )
@@ -75,7 +67,7 @@ class ManagerSubmittedTimesheetListView(generics.ListAPIView):
         return queryset.select_related('employee__user', 'approved_by__user').order_by('-week_start', 'id')
 
 
-class TimesheetDetailView(generics.RetrieveAPIView):
+class TimesheetDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
     """
     Get specific timesheet by ID.
     """
@@ -88,12 +80,7 @@ class TimesheetDetailView(generics.RetrieveAPIView):
         description='Retrieve specific timesheet by ID'
     )
     def get(self, request, id):
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to view this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        employee = self.employee
         try:
             timesheet = Timesheet.objects.get(id=id, org=employee.org)
         except Timesheet.DoesNotExist:
@@ -116,7 +103,7 @@ class TimesheetDetailView(generics.RetrieveAPIView):
         return Response(serializer.data)
 
 
-class TimesheetSubmitView(generics.GenericAPIView):
+class TimesheetSubmitView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Submit timesheet for approval.
     """
@@ -127,12 +114,7 @@ class TimesheetSubmitView(generics.GenericAPIView):
         description='Submit timesheet for approval (locks editing)'
     )
     def post(self, request, id):
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to submit this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        employee = self.employee
 
         try:
             timesheet = Timesheet.objects.get(id=id, org=employee.org, employee=employee)
@@ -167,7 +149,7 @@ class TimesheetSubmitView(generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class TimesheetApproveView(generics.GenericAPIView):
+class TimesheetApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Approve timesheet (manager only).
     """
@@ -178,12 +160,7 @@ class TimesheetApproveView(generics.GenericAPIView):
         description='Approve a submitted timesheet (manager only)'
     )
     def post(self, request, id):
-        manager = get_fresh_employee_profile(request.user)
-        if not manager:
-            return Response(
-                {'error': 'You are not authorized to approve this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        manager = self.employee
 
         try:
             timesheet = Timesheet.objects.get(id=id, org=manager.org)
@@ -225,7 +202,7 @@ class TimesheetApproveView(generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class TimesheetRejectView(generics.GenericAPIView):
+class TimesheetRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Reject timesheet (manager only).
     """
@@ -241,12 +218,7 @@ class TimesheetRejectView(generics.GenericAPIView):
         serializer = TimesheetRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        manager = get_fresh_employee_profile(request.user)
-        if not manager:
-            return Response(
-                {'error': 'You are not authorized to reject this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        manager = self.employee
 
         try:
             timesheet = Timesheet.objects.get(id=id, org=manager.org)
@@ -288,7 +260,7 @@ class TimesheetRejectView(generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class TimesheetBulkApproveView(generics.GenericAPIView):
+class TimesheetBulkApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Bulk approve clean timesheets (manager only).
     """
@@ -299,12 +271,7 @@ class TimesheetBulkApproveView(generics.GenericAPIView):
         description='Approve all clean timesheets for direct reports'
     )
     def post(self, request):
-        manager = get_fresh_employee_profile(request.user)
-        if not manager:
-            return Response(
-                {'error': 'You are not authorized to bulk-approve timesheets'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        manager = self.employee
         week_start_str = request.data.get('week_start')
 
         week_start = None

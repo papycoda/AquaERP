@@ -13,11 +13,12 @@ from .services import (
     LeaveApprovalAuthorizationError,
     LeaveApprovalInsufficientBalanceError,
 )
-from core.permissions import IsManagerOrAdmin, get_fresh_employee_profile
+from core.permissions import IsManagerOrAdmin
+from core.mixins import EmployeeRequiredMixin
 from audit.services import log_action
 
 
-class LeaveTypeListView(generics.ListAPIView):
+class LeaveTypeListView(EmployeeRequiredMixin, generics.ListAPIView):
     """
     List all leave types for the org.
     """
@@ -30,13 +31,10 @@ class LeaveTypeListView(generics.ListAPIView):
         description='Retrieve all leave types for the organization'
     )
     def get_queryset(self):
-        employee = get_fresh_employee_profile(self.request.user)
-        if not employee:
-            return LeaveType.objects.none()
-        return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
+        return LeaveType.objects.filter(org=self.employee.org).order_by('name', 'id')
 
 
-class LeaveBalanceListView(generics.ListAPIView):
+class LeaveBalanceListView(EmployeeRequiredMixin, generics.ListAPIView):
     """
     List leave balances for current employee.
     """
@@ -49,16 +47,13 @@ class LeaveBalanceListView(generics.ListAPIView):
         description='Retrieve leave balances for current employee'
     )
     def get_queryset(self):
-        employee = get_fresh_employee_profile(self.request.user)
-        if not employee:
-            return LeaveBalance.objects.none()
         return LeaveBalance.objects.filter(
-            org=employee.org,
-            employee=employee
+            org=self.employee.org,
+            employee=self.employee
         ).select_related('leave_type', 'employee__user').order_by('year', 'leave_type__name', 'id')
 
 
-class LeaveRequestListView(generics.ListAPIView):
+class LeaveRequestListView(EmployeeRequiredMixin, generics.ListAPIView):
     """
     List leave requests (own or team's if manager).
     """
@@ -80,10 +75,7 @@ class LeaveRequestListView(generics.ListAPIView):
         ],
     )
     def get_queryset(self):
-        employee = get_fresh_employee_profile(self.request.user)
-        if not employee:
-            return LeaveRequest.objects.none()
-
+        employee = self.employee
         scope = (self.request.query_params.get('scope') or '').strip().lower()
 
         # HR/Admin role can audit leave requests org-wide.
@@ -98,7 +90,7 @@ class LeaveRequestListView(generics.ListAPIView):
         return queryset.select_related('employee__user', 'leave_type', 'approver__user').order_by('-id')
 
 
-class LeaveRequestDetailView(generics.RetrieveAPIView):
+class LeaveRequestDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
     """
     Get specific leave request by ID.
     """
@@ -111,12 +103,7 @@ class LeaveRequestDetailView(generics.RetrieveAPIView):
         description='Retrieve specific leave request by ID'
     )
     def get(self, request, id):
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to view this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        employee = self.employee
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=employee.org)
         except LeaveRequest.DoesNotExist:
@@ -138,7 +125,7 @@ class LeaveRequestDetailView(generics.RetrieveAPIView):
         return Response(serializer.data)
 
 
-class LeaveRequestCreateView(generics.GenericAPIView):
+class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Create leave request.
     """
@@ -153,12 +140,7 @@ class LeaveRequestCreateView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        employee = get_fresh_employee_profile(request.user)
-        if not employee:
-            return Response(
-                {'error': 'You are not authorized to create this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        employee = self.employee
         org = employee.org
 
         # Get leave type
@@ -253,7 +235,7 @@ class LeaveRequestCreateView(generics.GenericAPIView):
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
 
-class LeaveRequestApproveView(generics.GenericAPIView):
+class LeaveRequestApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Approve leave request (manager only).
     """
@@ -264,12 +246,7 @@ class LeaveRequestApproveView(generics.GenericAPIView):
         description='Approve a pending leave request (manager only)'
     )
     def post(self, request, id):
-        manager = get_fresh_employee_profile(request.user)
-        if not manager:
-            return Response(
-                {'error': 'You are not authorized to approve this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        manager = self.employee
 
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)
@@ -305,7 +282,7 @@ class LeaveRequestApproveView(generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class LeaveRequestRejectView(generics.GenericAPIView):
+class LeaveRequestRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Reject leave request (manager only).
     """
@@ -321,12 +298,7 @@ class LeaveRequestRejectView(generics.GenericAPIView):
         serializer = LeaveRequestRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        manager = get_fresh_employee_profile(request.user)
-        if not manager:
-            return Response(
-                {'error': 'You are not authorized to reject this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        manager = self.employee
 
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)

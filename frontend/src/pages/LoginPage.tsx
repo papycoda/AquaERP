@@ -2,18 +2,20 @@
  * Login Page
  */
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { useLogin } from '../hooks';
 import { isManager } from '../utils/auth';
 import { getApiError } from '../api/client';
-import { Card, Input, Button } from '../components/common';
+import { Card, Input, PasswordInput, Button } from '../components/common';
 
 const loginSchema = z.object({
   email: z.string().min(1, 'Email is required').email('Invalid email format'),
   password: z.string().min(1, 'Password is required')
 });
+
+const LAST_EMAIL_KEY = 'aquaerp_last_email';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -23,6 +25,14 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Load last used email on mount
+  useEffect(() => {
+    const lastEmail = localStorage.getItem(LAST_EMAIL_KEY);
+    if (lastEmail) {
+      setEmail(lastEmail);
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,6 +54,8 @@ export function LoginPage() {
 
     try {
       await login.mutateAsync({ email, password });
+      // Save email for next time
+      localStorage.setItem(LAST_EMAIL_KEY, email);
       if (isManager()) {
         navigate('/app/manager');
       } else {
@@ -79,9 +91,8 @@ export function LoginPage() {
               required
             />
 
-            <Input
+            <PasswordInput
               label="Password"
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
