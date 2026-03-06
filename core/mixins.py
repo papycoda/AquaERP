@@ -124,17 +124,22 @@ class EmployeeRequiredMixin:
                 return MyModel.objects.filter(org=self.employee.org)
 
     Note:
-        This mixin should be placed before other mixins/base classes in the
-        inheritance list to ensure it runs first in the MRO.
+        Uses initial() instead of dispatch() to ensure DRF authentication
+        has already run (request.user is the authenticated User, not AnonymousUser).
     """
 
     employee_profile_attr = 'employee'
     employee_profile_error = 'Employee profile not found'
 
-    def dispatch(self, request, *args, **kwargs):
+    def initial(self, request, *args, **kwargs):
         """
-        Override dispatch to resolve employee profile before view execution.
+        Run after DRF authentication but before handler method.
+        This is called by APIView.dispatch() after initialize_request().
         """
+        # Call parent initial() first (runs permission checks)
+        super().initial(request, *args, **kwargs)
+
+        # Now request.user is properly authenticated by DRF
         employee = get_fresh_employee_profile(request.user)
 
         if not employee:
@@ -143,24 +148,7 @@ class EmployeeRequiredMixin:
             if request.user.is_superuser:
                 error_detail = 'Superuser must have an EmployeeProfile to access this endpoint. Create one via the admin panel or HR module.'
 
-            # Use content negotiation to properly render the error response
-            negotiator = DefaultContentNegotiation()
-            try:
-                renderer, media_type = negotiator.select_renderer(request, self.get_renderers(), self.format_kw)
-            except Exception:
-                # Fallback to JSON renderer if negotiation fails
-                from rest_framework.renderers import JSONRenderer
-                renderer = JSONRenderer()
-                media_type = 'application/json'
-
-            response = Response(
-                {'error': error_detail},
-                status=status.HTTP_403_FORBIDDEN
-            )
-            response.accepted_renderer = renderer
-            response.accepted_media_type = media_type
-            response.renderer_context = self.get_renderer_context()
-            return response
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied(detail=error_detail)
 
         setattr(self, self.employee_profile_attr, employee)
-        return super().dispatch(request, *args, **kwargs)

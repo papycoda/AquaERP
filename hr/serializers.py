@@ -173,6 +173,10 @@ class HRLeaveBalanceAdjustSerializer(serializers.Serializer):
     )
 
 
+# Alias for backward compatibility
+HRLeaveBalanceDetailSerializer = HRLeaveBalanceSerializer
+
+
 # Assignment serializers for HR module
 from core.serializers import AssignmentSerializer
 from core.models import Assignment

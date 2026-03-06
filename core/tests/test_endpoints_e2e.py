@@ -995,3 +995,162 @@ class EndToEndEndpointTests(APITestCase):
         payload = response.data['results'] if isinstance(response.data, dict) and 'results' in response.data else response.data
         returned_ids = {item['id'] for item in payload}
         self.assertNotIn(str(cross_flag.id), returned_ids)
+
+
+class AutoCreateEmployeeProfileTests(APITestCase):
+    """
+    Test that Users automatically get EmployeeProfiles created via signal.
+
+    The post_save signal on User ensures every new user gets an EmployeeProfile,
+    eliminating the invalid state of "User without profile".
+    """
+
+    def test_user_creation_auto_creates_employee_profile(self):
+        """
+        When a User is created via .create_user(), an EmployeeProfile
+        should be automatically created by the signal.
+        """
+        from django.contrib.auth import get_user_model
+        from core.models import EmployeeProfile
+
+        User = get_user_model()
+
+        # Create a User (without explicitly creating a profile)
+        user = User.objects.create_user(
+            email='auto_profile_test@test.com',
+            first_name='Auto',
+            last_name='Profile',
+        )
+
+        # Verify EmployeeProfile was automatically created by the signal
+        self.assertIsNotNone(
+            user.employee_profile,
+            "User should have an EmployeeProfile instance auto-created by signal"
+        )
+
+    def test_creating_user_without_profile_is_impossible(self):
+        """
+        It should be impossible to have a User without an EmployeeProfile
+        after normal User creation.
+
+        This verifies the signal works for all user creation methods.
+        """
+        from django.contrib.auth import get_user_model
+        from core.models import EmployeeProfile
+
+        User = get_user_model()
+
+        # Create multiple users via different methods
+        user1 = User.objects.create_user(email='user1@test.com', first_name='User', last_name='One')
+        user2 = User.objects.create_superuser(email='admin@test.com', first_name='Super', last_name='User', password='pass')
+
+        # All should have profiles
+        self.assertIsNotNone(user1.employee_profile, "Regular user should have auto-created profile")
+        self.assertIsNotNone(user2.employee_profile, "Superuser should have auto-created profile")
+
+        # Verify profiles are in the database
+        self.assertEqual(EmployeeProfile.objects.filter(user=user1).count(), 1)
+        self.assertEqual(EmployeeProfile.objects.filter(user=user2).count(), 1)
+
+
+class EmployeeRequiredMixinTests(APITestCase):
+    """
+    Test EmployeeRequiredMixin to ensure DRF authentication happens
+    before employee profile checks.
+
+    Regression test for issue where dispatch() was overridden and accessed
+    request.user before DRF authenticated, causing AnonymousUser and 403 errors.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        """Set up data at class level to avoid ID conflicts."""
+        cls.user_model = get_user_model()
+        import uuid
+        test_id = str(uuid.uuid4())[:8]
+
+        # Create test data with unique IDs to avoid conflicts
+        cls.org = Org.objects.create(name=f'Test Org {test_id}')
+        cls.entity = LegalEntity.objects.create(org=cls.org, name=f'Main {test_id}', code=f'MAIN{test_id}')
+        cls.dept = Department.objects.create(org=cls.org, legal_entity=cls.entity, name=f'Engineering {test_id}')
+
+        # User WITH employee profile - use get_or_create to handle conflicts
+        cls.user_with_profile, _ = cls.user_model.objects.get_or_create(
+            email=f'with_profile_{test_id}@test.com',
+            defaults={'first_name': 'Has', 'last_name': 'Profile'}
+        )
+        cls.profile, _ = EmployeeProfile.objects.get_or_create(
+            user=cls.user_with_profile,
+            defaults={
+                'org': cls.org,
+                'primary_legal_entity': cls.entity,
+                'department': cls.dept,
+                'role': EmployeeProfile.Role.EMPLOYEE,
+            }
+        )
+
+        # User WITHOUT employee profile - ensure profile doesn't exist
+        cls.user_without_profile, _ = cls.user_model.objects.get_or_create(
+            email=f'no_profile_{test_id}@test.com',
+            defaults={'first_name': 'No', 'last_name': 'Profile'}
+        )
+        # Explicitly delete any profile that might exist
+        EmployeeProfile.objects.filter(user=cls.user_without_profile).delete()
+
+    def setUp(self):
+        """Create fresh tokens for each test."""
+        # Delete any existing tokens first
+        Token.objects.filter(user__in=[self.user_with_profile, self.user_without_profile]).delete()
+        self.token_with_profile = Token.objects.create(user=self.user_with_profile)
+        self.token_without_profile = Token.objects.create(user=self.user_without_profile)
+
+    def test_employee_required_mixin_allows_authenticated_user_with_profile(self):
+        """
+        EmployeeRequiredMixin should allow access to authenticated users
+        who have an EmployeeProfile.
+
+        This test ensures the mixin correctly receives the authenticated user
+        from DRF's authentication system (not AnonymousUser).
+        """
+        # Use the test client with credentials
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token_with_profile.key}')
+        response = self.client.get('/api/timesheets/current/')
+
+        # Should succeed (200), not 403 Forbidden
+        self.assertEqual(response.status_code, status.HTTP_200_OK,
+                        f"Expected 200, got {response.status_code}. Response: {response.data}")
+
+    def test_employee_required_mixin_denies_user_without_profile(self):
+        """
+        EmployeeRequiredMixin should deny access (403) to authenticated
+        users who do NOT have an EmployeeProfile.
+        """
+        # Ensure user really has no profile
+        EmployeeProfile.objects.filter(user=self.user_without_profile).delete()
+        self.assertFalse(EmployeeProfile.objects.filter(user=self.user_without_profile).exists())
+
+        # Use the test client with credentials
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token_without_profile.key}')
+        response = self.client.get('/api/timesheets/current/')
+
+        # Should return 403
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('Employee profile', str(response.data))
+
+    def test_employee_required_mixin_full_request_cycle(self):
+        """
+        Test the full request cycle through APITestCase to ensure
+        DRF authentication → EmployeeRequiredMixin flow works end-to-end.
+        """
+        # User with profile should succeed
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token_with_profile.key}')
+        response = self.client.get('/api/timesheets/current/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK,
+                        f"Expected 200 for user with profile, got {response.status_code}. Response: {response.data}")
+
+        # User without profile should get 403
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token_without_profile.key}')
+        response = self.client.get('/api/timesheets/current/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN,
+                        f"Expected 403 for user without profile, got {response.status_code}. Response: {response.data}")
+        self.assertIn('Employee profile', str(response.data))
