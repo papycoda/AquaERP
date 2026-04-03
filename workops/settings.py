@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     'hr',
     'audit',
     'notifications',
+    'performance',
 ]
 
 # Multi-tenancy: Paths that skip tenant resolution
