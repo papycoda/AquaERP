@@ -1,5 +1,8 @@
 """Scoring engine for performance appraisals."""
 
+from typing import TYPE_CHECKING
+from typing import Any, Optional
+
 from performance.models import (
     AppraisalRecord,
     AppraisalResponse,
@@ -9,16 +12,43 @@ from performance.models import (
     ScoringModel,
 )
 
+if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
+# Module constants
+SCORE_CONTEXTS = ['SELF', 'PRIMARY', 'SECONDARY']
+
+DEFAULT_REVIEWER_WEIGHTS = {
+    'PRIMARY': 1.0,
+    'SECONDARY': 0.5,
+}
+
 
 class ScoringEngine:
     """Calculates scores based on template scoring model."""
 
     @classmethod
-    def calculate_section_score(cls, appraisal, section, score_context):
-        """Calculate score for a single section by reviewer context."""
+    def calculate_section_score(
+        cls,
+        appraisal: AppraisalRecord,
+        section: PerformanceTemplateSection,
+        score_context: str,
+    ) -> Optional[dict[str, Any]]:
+        """Calculate score for a single section by reviewer context.
+
+        Note: AppraisalReviewerAssignment is imported locally to avoid circular
+        imports since it references AppraisalRecord which uses ScoringEngine.
+        """
         from performance.models import AppraisalReviewerAssignment
 
-        responses = AppraisalResponse.objects.filter(
+        # Validate score_context before using as dictionary key
+        if score_context not in SCORE_CONTEXTS + ['OFFICIAL']:
+            raise ValueError(
+                f"Invalid score_context: {score_context}. "
+                f"Must be one of {SCORE_CONTEXTS + ['OFFICIAL']}"
+            )
+
+        responses: QuerySet[AppraisalResponse] = AppraisalResponse.objects.filter(
             appraisal=appraisal,
             template_item__section=section,
             is_submitted=True
@@ -54,6 +84,10 @@ class ScoringEngine:
 
         weighted_score = raw_score / total_weight
 
+        # TODO: Calculate normalized_score based on template's scoring scale
+        # This requires template.max_score and possibly template.min_score
+        # normalized_score = (weighted_score / template.max_score) * 100
+
         return {
             'raw_score': raw_score,
             'weighted_score': weighted_score,
@@ -61,30 +95,32 @@ class ScoringEngine:
         }
 
     @classmethod
-    def calculate_official_score(cls, appraisal):
+    def calculate_official_score(cls, appraisal: AppraisalRecord) -> dict[str, Any]:
         """Calculate the official score based on template scoring model."""
-        template = appraisal.template
-        scoring_model = template.scoring_model
-        params = template.scoring_params or {}
+        template: PerformanceTemplate = appraisal.template
+        scoring_model: ScoringModel = template.scoring_model
+        params: dict[str, Any] = template.scoring_params or {}
 
-        sections = PerformanceTemplateSection.objects.filter(
-            template=template,
-            is_scored=True
+        sections: QuerySet[PerformanceTemplateSection] = (
+            PerformanceTemplateSection.objects.filter(
+                template=template,
+                is_scored=True
+            )
         )
 
-        section_scores = {}
+        section_scores: dict[tuple[str, str], dict[str, Any]] = {}
         for section in sections:
-            for context in ['SELF', 'PRIMARY', 'SECONDARY']:
+            for context in SCORE_CONTEXTS:
                 score = cls.calculate_section_score(appraisal, section, context)
                 if score:
                     section_scores[(section.id, context)] = score
 
         if scoring_model == ScoringModel.PRIMARY_ONLY:
-            official = cls._primary_only(appraisal, section_scores, sections)
+            official = cls._primary_only(section_scores, sections)
         elif scoring_model == ScoringModel.WEIGHTED_AVERAGE:
-            official = cls._weighted_average(appraisal, section_scores, sections, params)
+            official = cls._weighted_average(section_scores, sections, params)
         else:
-            official = cls._primary_only(appraisal, section_scores, sections)
+            official = cls._primary_only(section_scores, sections)
 
         # Persist scores
         for (section_id, context), score_data in section_scores.items():
@@ -108,7 +144,11 @@ class ScoringEngine:
         return official
 
     @classmethod
-    def _primary_only(cls, appraisal, section_scores, sections):
+    def _primary_only(
+        cls,
+        section_scores: dict[tuple[str, str], dict[str, Any]],
+        sections: QuerySet[PerformanceTemplateSection],
+    ) -> dict[str, Any]:
         """Official = primary reviewer score only."""
         total = 0
         total_weight = 0
@@ -136,12 +176,14 @@ class ScoringEngine:
         }
 
     @classmethod
-    def _weighted_average(cls, appraisal, section_scores, sections, params):
+    def _weighted_average(
+        cls,
+        section_scores: dict[tuple[str, str], dict[str, Any]],
+        sections: QuerySet[PerformanceTemplateSection],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
         """Combine reviewer scores with configurable weights."""
-        weights = params.get('reviewer_weights', {
-            'PRIMARY': 1.0,
-            'SECONDARY': 0.5,
-        })
+        weights = params.get('reviewer_weights', DEFAULT_REVIEWER_WEIGHTS)
 
         total = 0
         total_weight = 0
