@@ -199,3 +199,41 @@ class PerformanceTemplateScope(AbstractBaseModel):
         indexes = [
             models.Index(fields=['org', 'department', 'is_active']),
         ]
+
+
+class PerformanceCycle(AbstractBaseModel):
+    """Review cycle (e.g., "Q1 2026 Reviews")."""
+    class Status(models.TextChoices):
+        DRAFT = 'DRAFT', 'Draft'
+        OPEN_SELF_REVIEW = 'OPEN_SELF_REVIEW', 'Open for Self Review'
+        OPEN_REVIEW = 'OPEN_REVIEW', 'Open for Review'
+        OPEN_SIGNOFF = 'OPEN_SIGNOFF', 'Open for Sign-off'
+        CLOSED = 'CLOSED', 'Closed'
+        LOCKED = 'LOCKED', 'Locked'
+
+    name = models.CharField(max_length=255)
+    code = models.CharField(max_length=50)
+    frequency = models.CharField(max_length=50)
+    period_label = models.CharField(max_length=100)
+
+    start_date = models.DateField()
+    self_review_deadline = models.DateField()
+    reviewer_deadline = models.DateField()
+    signoff_deadline = models.DateField()
+    lock_date = models.DateField()
+
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.DRAFT)
+    default_template = models.ForeignKey(PerformanceTemplate, on_delete=models.PROTECT,
+                                         null=True, blank=True, related_name='cycles_default')
+
+    class Meta:
+        unique_together = [['org', 'code']]
+        db_table = 'performance_cycles'
+        verbose_name = 'Performance Cycle'
+        verbose_name_plural = 'Performance Cycles'
+        indexes = [
+            models.Index(fields=['org', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.code})"

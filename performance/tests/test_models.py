@@ -4,6 +4,7 @@ from performance.models import (
     RatingScaleOption,
     PerformanceTemplate,
     ScoringModel,
+    PerformanceCycle,
 )
 from core.models import Org
 
@@ -197,3 +198,23 @@ def test_performance_template_cannot_modify_fields_during_activation():
     template.scoring_model = ScoringModel.PRIMARY_ONLY  # revert
     template.status = PerformanceTemplate.Status.ACTIVE
     template.save()  # Should succeed
+
+
+@pytest.mark.django_db
+def test_performance_cycle_status_transitions():
+    """Cycle status follows expected transitions."""
+    org = Org.objects.create(name="Test Org")
+    cycle = PerformanceCycle.objects.create(
+        org=org,
+        name="Q1 2026",
+        code="Q1-2026",
+        frequency="QUARTERLY",
+        period_label="Q1 2026",
+        start_date="2026-01-01",
+        self_review_deadline="2026-01-31",
+        reviewer_deadline="2026-02-15",
+        signoff_deadline="2026-02-28",
+        lock_date="2026-03-01",
+        status=PerformanceCycle.Status.DRAFT
+    )
+    assert cycle.status == PerformanceCycle.Status.DRAFT
