@@ -4,7 +4,7 @@ from .models import (
     PerformanceTemplate, PerformanceTemplateSection, PerformanceTemplateItem, PerformanceTemplateScope,
     PerformanceCycle,
     AppraisalRecord, AppraisalReviewerAssignment, AppraisalResponse,
-    AppraisalSignoff, DevelopmentPlan,
+    AppraisalSignoff, AppraisalSectionScore, DevelopmentPlan,
 )
 
 
@@ -81,8 +81,10 @@ class AppraisalRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = AppraisalRecord
         fields = ['id', 'cycle', 'employee', 'employee_name', 'status', 'template',
-                  'official_score', 'self_score', 'variance_score', 'published_at',
-                  'acknowledged_at', 'reviewer_assignments', 'responses']
+                  'official_score', 'official_rating_label', 'template_version', 'template_snapshot',
+                  'self_score', 'variance_score', 'published_at', 'acknowledged_at',
+                  'reviewer_assignments', 'responses']
+        read_only_fields = ['template_snapshot']
 
 
 class DevelopmentPlanSerializer(serializers.ModelSerializer):
@@ -90,3 +92,28 @@ class DevelopmentPlanSerializer(serializers.ModelSerializer):
         model = DevelopmentPlan
         fields = ['id', 'appraisal', 'title', 'development_area', 'action_item',
                   'owner', 'target_date', 'status']
+
+
+class AppraisalSignoffSerializer(serializers.ModelSerializer):
+    actor_name = serializers.CharField(source='actor.user.get_full_name', read_only=True)
+
+    class Meta:
+        model = AppraisalSignoff
+        fields = ['id', 'appraisal', 'signoff_role', 'actor', 'actor_name', 'action',
+                  'comment', 'acted_at']
+
+
+class AppraisalSectionScoreSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = AppraisalSectionScore
+        fields = ['id', 'appraisal', 'template_section', 'score_context', 'raw_score',
+                  'weighted_score', 'normalized_score', 'calculated_at']
+
+
+class PerformanceTemplateScopeSerializer(serializers.ModelSerializer):
+    department_name = serializers.CharField(source='department.name', read_only=True)
+
+    class Meta:
+        model = PerformanceTemplateScope
+        fields = ['id', 'template', 'department', 'department_name', 'priority', 'is_active']
