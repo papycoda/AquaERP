@@ -43,4 +43,7 @@ urlpatterns = [
 
     # Notifications endpoints
     path('notifications/', include('notifications.urls')),
+
+    # Performance Appraisal endpoints
+    path('performance/', include('performance.urls')),
 ]
