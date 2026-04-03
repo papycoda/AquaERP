@@ -38,7 +38,7 @@ class UserManager(BaseUserManager):
 class AbstractBaseModel(models.Model):
     """Base model for all models in the system."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    org = models.ForeignKey('Org', on_delete=models.CASCADE, related_name='%(class)s_set')
+    org = models.ForeignKey('core.Org', on_delete=models.CASCADE, related_name='%(class)s_set')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

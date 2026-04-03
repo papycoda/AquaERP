@@ -1,0 +1,143 @@
+import pytest
+from performance.models import RatingScale, RatingScaleOption
+from core.models import Org
+
+
+@pytest.mark.django_db
+def test_rating_scale_creation():
+    org = Org.objects.create(name="Test Org")
+    scale = RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5,
+        normalized_to=100
+    )
+    assert scale.code == "1-5"
+    assert scale.min_value == 1
+    assert scale.max_value == 5
+    assert scale.normalized_to == 100
+    assert str(scale) == "1-5 Scale (1-5)"
+
+
+@pytest.mark.django_db
+def test_rating_scale_option_creation():
+    org = Org.objects.create(name="Test Org")
+    scale = RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5
+    )
+    option = RatingScaleOption.objects.create(
+        org=org,
+        rating_scale=scale,
+        value=5,
+        label="Excellent",
+        description="Exceeds expectations",
+        sort_order=1
+    )
+    assert option.value == 5
+    assert option.label == "Excellent"
+    assert option.description == "Exceeds expectations"
+    assert str(option) == "5 - Excellent"
+
+
+@pytest.mark.django_db
+def test_rating_scale_unique_constraint():
+    org = Org.objects.create(name="Test Org")
+    RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5
+    )
+    # Creating another scale with same code and org should fail
+    with pytest.raises(Exception):  # IntegrityError
+        RatingScale.objects.create(
+            org=org,
+            name="Another Scale",
+            code="1-5",
+            min_value=1,
+            max_value=10
+        )
+
+
+@pytest.mark.django_db
+def test_rating_scale_option_unique_constraint():
+    org = Org.objects.create(name="Test Org")
+    scale = RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5
+    )
+    RatingScaleOption.objects.create(
+        org=org,
+        rating_scale=scale,
+        value=5,
+        label="Excellent"
+    )
+    # Creating another option with same value and scale should fail
+    with pytest.raises(Exception):  # IntegrityError
+        RatingScaleOption.objects.create(
+            org=org,
+            rating_scale=scale,
+            value=5,
+            label="Outstanding"
+        )
+
+
+@pytest.mark.django_db
+def test_rating_scale_default_flags():
+    org = Org.objects.create(name="Test Org")
+    scale = RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5
+    )
+    assert scale.is_default is False
+    assert scale.is_active is True
+
+
+@pytest.mark.django_db
+def test_rating_scale_options_sorted():
+    org = Org.objects.create(name="Test Org")
+    scale = RatingScale.objects.create(
+        org=org,
+        name="1-5 Scale",
+        code="1-5",
+        min_value=1,
+        max_value=5
+    )
+    RatingScaleOption.objects.create(
+        org=org,
+        rating_scale=scale,
+        value=1,
+        label="Poor",
+        sort_order=3
+    )
+    RatingScaleOption.objects.create(
+        org=org,
+        rating_scale=scale,
+        value=5,
+        label="Excellent",
+        sort_order=1
+    )
+    RatingScaleOption.objects.create(
+        org=org,
+        rating_scale=scale,
+        value=3,
+        label="Average",
+        sort_order=2
+    )
+    options = list(scale.options.all().order_by('sort_order'))
+    assert options[0].label == "Excellent"
+    assert options[1].label == "Average"
+    assert options[2].label == "Poor"
