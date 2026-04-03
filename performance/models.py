@@ -151,6 +151,8 @@ class PerformanceTemplateSection(AbstractBaseModel):
     class Meta:
         unique_together = [['org', 'template', 'key']]
         db_table = 'performance_template_sections'
+        verbose_name = 'Performance Template Section'
+        verbose_name_plural = 'Performance Template Sections'
 
     def __str__(self):
         return self.title
@@ -180,6 +182,8 @@ class PerformanceTemplateItem(AbstractBaseModel):
     class Meta:
         unique_together = [['org', 'section', 'key']]
         db_table = 'performance_template_items'
+        verbose_name = 'Performance Template Item'
+        verbose_name_plural = 'Performance Template Items'
 
     def __str__(self):
         return self.label
@@ -196,9 +200,15 @@ class PerformanceTemplateScope(AbstractBaseModel):
 
     class Meta:
         db_table = 'performance_template_scopes'
+        verbose_name = 'Performance Template Scope'
+        verbose_name_plural = 'Performance Template Scopes'
         indexes = [
             models.Index(fields=['org', 'department', 'is_active']),
         ]
+
+    def __str__(self):
+        dept_name = self.department.name if self.department else 'All Departments'
+        return f"{self.template.name} - {dept_name}"
 
 
 class PerformanceCycle(AbstractBaseModel):
@@ -329,12 +339,13 @@ class AppraisalReviewerAssignment(AbstractBaseModel):
     submitted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        unique_together = [['org', 'appraisal', 'reviewer_role']]
+        unique_together = [['org', 'appraisal', 'reviewer']]
         db_table = 'appraisal_reviewer_assignments'
+        verbose_name = 'Appraisal Reviewer Assignment'
+        verbose_name_plural = 'Appraisal Reviewer Assignments'
         indexes = [
             models.Index(fields=['reviewer', 'status']),
             models.Index(fields=['appraisal', 'status']),
-            models.Index(fields=['appraisal']),
         ]
 
     def __str__(self):
@@ -357,11 +368,15 @@ class AppraisalResponse(AbstractBaseModel):
     class Meta:
         unique_together = [['org', 'appraisal', 'reviewer_assignment', 'template_item']]
         db_table = 'appraisal_responses'
+        verbose_name = 'Appraisal Response'
+        verbose_name_plural = 'Appraisal Responses'
         indexes = [
-            models.Index(fields=['appraisal']),
             models.Index(fields=['reviewer_assignment']),
             models.Index(fields=['appraisal', 'is_submitted']),
         ]
+
+    def __str__(self):
+        return f"{self.appraisal.employee.user.get_full_name()} - {self.template_item.label}"
 
 
 class AppraisalSectionScore(AbstractBaseModel):
@@ -376,14 +391,22 @@ class AppraisalSectionScore(AbstractBaseModel):
     template_section = models.ForeignKey(PerformanceTemplateSection, on_delete=models.PROTECT,
                                         related_name='scores')
     score_context = models.CharField(max_length=20, choices=ScoreContext.choices)
-    raw_score = models.DecimalField(max_digits=5, decimal_places=2)
-    weighted_score = models.DecimalField(max_digits=5, decimal_places=2)
-    normalized_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    raw_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                     help_text='Raw score before weighting is applied')
+    weighted_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                         help_text='Score after applying section weight')
+    normalized_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                           help_text='Score normalized to target value')
     calculated_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = [['org', 'appraisal', 'template_section', 'score_context']]
         db_table = 'appraisal_section_scores'
+        verbose_name = 'Appraisal Section Score'
+        verbose_name_plural = 'Appraisal Section Scores'
+
+    def __str__(self):
+        return f"{self.template_section.title} ({self.score_context}): {self.raw_score}"
 
 
 class AppraisalSignoff(AbstractBaseModel):
@@ -410,7 +433,17 @@ class AppraisalSignoff(AbstractBaseModel):
     acted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        unique_together = [['org', 'appraisal', 'signoff_role']]
         db_table = 'appraisal_signoffs'
+        verbose_name = 'Appraisal Signoff'
+        verbose_name_plural = 'Appraisal Signoffs'
+        indexes = [
+            models.Index(fields=['appraisal', 'signoff_role']),
+            models.Index(fields=['appraisal', 'action']),
+        ]
+
+    def __str__(self):
+        return f"{self.get_signoff_role_display()} - {self.get_action_display()}"
 
 
 class DevelopmentPlan(AbstractBaseModel):
@@ -431,3 +464,13 @@ class DevelopmentPlan(AbstractBaseModel):
 
     class Meta:
         db_table = 'development_plans'
+        verbose_name = 'Development Plan'
+        verbose_name_plural = 'Development Plans'
+        indexes = [
+            models.Index(fields=['owner', 'status']),
+            models.Index(fields=['appraisal']),
+            models.Index(fields=['target_date', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.title} - {self.get_status_display()}"
