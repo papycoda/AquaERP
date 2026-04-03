@@ -274,13 +274,6 @@ class ClientDetailView(generics.RetrieveUpdateAPIView):
         return Client.objects.filter(org=employee.org)
 
     @extend_schema(
-        summary='Get client detail',
-        description='Retrieve a specific client in your organization'
-    )
-    def get(self, request, *args, **kwargs):
-        return super().get(request, *args, **kwargs)
-
-    @extend_schema(
         summary='Update client',
         description='Update a client record (Manager/Admin only)'
     )
@@ -467,13 +460,6 @@ class ClientSiteDetailView(generics.RetrieveUpdateAPIView):
         if not employee:
             return ClientSite.objects.none()
         return ClientSite.objects.filter(org=employee.org).select_related('client')
-
-    @extend_schema(
-        summary='Get site detail',
-        description='Retrieve a specific client site in your organization'
-    )
-    def get(self, request, *args, **kwargs):
-        return super().get(request, *args, **kwargs)
 
     @extend_schema(
         summary='Update site',

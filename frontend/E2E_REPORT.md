@@ -21,3 +21,37 @@ Playwright E2E is fully set up and passing for frontend smoke flows.
 ## Notes
 - `npm --prefix frontend run lint` still has pre-existing warnings (no new errors).
 - Existing unrelated TypeScript issues in `frontend/src/utils/offlineQueue.ts` still affect `type-check/build`, but do not block Playwright E2E execution.
+
+
+
+# Weekly HR Report - Mon, Feb 16 - Sun, Feb 22
+
+## Headcount
+- Total: 6
+- New Hires: 2
+- Exits: 0
+
+## Attendance
+- On-site: 6
+- Hybrid: 0
+
+## Leave Summary
+- Annual: 2
+- Sick: 0
+- Pending: 2
+
+## Upcoming Birthdays
+
+
+## New Hires
+- HR Admin - Started Mon, Feb 16
+- Manager User - Started Mon, Feb 16
+
+## Exits
+
+
+## Flights
+- Total Bookings: 2
+- Total Cost: ₦218,000.00
+- Blossom User: asaba (₦109,000.00)
+- david IT: asaba (₦109,000.00)

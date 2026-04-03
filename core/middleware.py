@@ -6,15 +6,45 @@ employee profile and stores it in thread-local storage for use by TenantManager.
 
 IMPORTANT: Must be placed AFTER AuthenticationMiddleware in MIDDLEWARE list.
 """
+import logging
+import os
+import warnings
 from threading import local
 from typing import Callable
 from uuid import UUID
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
 from django.utils.deprecation import MiddlewareMixin
 
 from .context import clear_tenant_context, set_current_org_id
+
+
+logger = logging.getLogger(__name__)
+
+
+class RLSError(Exception):
+    """Base class for RLS-related errors."""
+    pass
+
+
+class RLSSetError(RLSError):
+    """Raised when setting PostgreSQL session variable fails."""
+    pass
+
+
+def env_bool(name, default=False):
+    """Read a boolean environment variable."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Fail-secure mode: deny requests if RLS cannot be established
+# Set RLS_FAIL_SECURE=False to allow fallback to app-level filtering (NOT recommended)
+RLS_FAIL_SECURE = env_bool("RLS_FAIL_SECURE", True)
 
 
 TENANT_SKIP_PATHS = getattr(settings, 'TENANT_SKIP_PATHS', [
@@ -26,16 +56,18 @@ TENANT_SKIP_PATHS = getattr(settings, 'TENANT_SKIP_PATHS', [
 
 class TenantMiddleware(MiddlewareMixin):
     """
-    Stores current organization ID in thread-local storage.
+    Stores current organization ID in thread-local storage and PostgreSQL session.
 
-    For each authenticated request:
-    1. Clears any existing tenant context (prevents leakage)
-    2. Skips tenant resolution for configured paths (admin, schema, etc.)
-    3. Extracts org_id from user's EmployeeProfile
-    4. Sets org_id in thread-local storage and PostgreSQL session variable
+    SECURITY MODEL:
+    1. Clears previous context (prevents request-to-request leakage)
+    2. Skips tenant resolution for configured paths
+    3. For authenticated users:
+       - Extracts org_id from EmployeeProfile
+       - Sets thread-local context
+       - Sets PostgreSQL session variable
+       - FAILS SECURE if RLS cannot be set (403 Forbidden) when RLS_FAIL_SECURE=True
 
-    On response:
-    1. Clears tenant context and PostgreSQL session variable
+    On response: Clears both context and session variable
     """
 
     _thread_local = local()
@@ -53,7 +85,26 @@ class TenantMiddleware(MiddlewareMixin):
         org_id = self._get_org_id_from_user(request.user)
         if org_id:
             set_current_org_id(org_id)
-            self._set_pg_org_id(org_id)
+
+            # Attempt to set PostgreSQL session variable
+            try:
+                self._set_pg_org_id(org_id)
+                logger.debug("RLS set for user %s, org %s", request.user.email, org_id)
+            except RLSSetError as e:
+                logger.error(
+                    "Failed to set RLS for user %s, org %s: %s",
+                    request.user.email, org_id, e
+                )
+
+                # Fail-secure: deny the request rather than risk data leakage
+                if RLS_FAIL_SECURE and not request.user.is_superuser:
+                    raise PermissionDenied(
+                        "Unable to establish secure tenant context. "
+                        "Please contact support if this persists."
+                    )
+                else:
+                    # Superusers or fail-open mode: continue with app-level filtering
+                    warnings.warn(f"RLS not enforced for {request.user.email}")
 
     def process_response(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
         """Process outgoing response to clear tenant context."""
@@ -77,41 +128,50 @@ class TenantMiddleware(MiddlewareMixin):
 
     def _set_pg_org_id(self, org_id: UUID) -> None:
         """
-        Set PostgreSQL session variable for RLS (Phase 2).
+        Set PostgreSQL session variable for RLS.
 
-        Uses SET (not SET LOCAL) because:
-        - SET LOCAL is transaction-scoped and resets after each transaction
-        - Django uses separate transactions for queries, so SET LOCAL wouldn't persist
-        - SET is session-scoped and persists for the database connection lifetime
-        - Connection pooling handles cleanup between requests
+        Raises:
+            RLSSetError: If the session variable cannot be set.
+
+        SECURITY: This method MUST successfully set the session variable
+        for authenticated non-superuser requests, or raise RLSSetError.
         """
         from django.db import connection
-        if connection.vendor == 'postgresql':
-            try:
-                with connection.cursor() as cursor:
-                    # Quote the identifier because it contains a dot
-                    # Use SET (not SET LOCAL) for session-scoped variable
-                    cursor.execute('SET "request.org_id" = %s;', [str(org_id)])
-            except Exception:
-                # Connection might not support custom variables
-                # This is fine - the app-level TenantManager filtering still works
-                pass
+
+        if connection.vendor != 'postgresql':
+            # SQLite doesn't support custom session variables (expected in dev)
+            return
+
+        try:
+            if not connection.is_usable():
+                connection.connect()
+
+            with connection.cursor() as cursor:
+                cursor.execute('SET "request.org_id" = %s;', [str(org_id)])
+
+                # Verify the value was actually set
+                cursor.execute('SELECT current_setting(\'request.org_id\', true);')
+                result = cursor.fetchone()
+                if not result or result[0] != str(org_id):
+                    raise RLSSetError(
+                        f"Verification failed: expected {org_id}, got {result[0] if result else 'NULL'}"
+                    )
+
+        except RLSSetError:
+            raise
+        except Exception as e:
+            raise RLSSetError(f"Database error: {e}")
 
     def _clear_pg_org_id(self) -> None:
-        """
-        Clear PostgreSQL session variable.
-
-        Note: In production with connection pooling, connections are reset between requests.
-        In tests, the database is rolled back. We still clear the variable explicitly
-        to be safe for any long-lived connections.
-        """
+        """Clear PostgreSQL session variable. Errors are logged but don't fail requests."""
         from django.db import connection
-        if connection.vendor == 'postgresql':
-            try:
+
+        if connection.vendor != 'postgresql':
+            return
+
+        try:
+            if connection.is_usable():
                 with connection.cursor() as cursor:
-                    # Clear the custom variable to an empty string so the RLS
-                    # policy's NULLIF(...) check treats it as unset/NULL.
                     cursor.execute('SET "request.org_id" = %s;', [''])
-            except Exception:
-                # Clearing might fail if connection is closed or doesn't support custom vars
-                pass
+        except Exception as e:
+            logger.warning("Failed to clear RLS session variable: %s", e)
