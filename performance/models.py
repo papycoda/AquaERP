@@ -91,10 +91,43 @@ class PerformanceTemplate(AbstractBaseModel):
         return f"{self.name} v{self.version} ({self.status})"
 
     def save(self, *args, **kwargs):
-        if self.pk and self.status == self.Status.ACTIVE:
-            current = PerformanceTemplate.objects.get(pk=self.pk)
-            if current.status == self.Status.ACTIVE:
-                raise ValueError("Cannot modify an active template. Create a new version instead.")
+        # Fields that are allowed to change when activating a template
+        _ALLOWED_FIELDS_ON_ACTIVATE = {'status', 'activated_at', 'activated_by'}
+
+        if self.pk:
+            # Fetch the current database state
+            try:
+                current = PerformanceTemplate.objects.get(pk=self.pk)
+            except PerformanceTemplate.DoesNotExist:
+                # New instance or deleted instance, proceed with normal save
+                pass
+            else:
+                # Check if we're transitioning to ACTIVE status
+                is_transitioning_to_active = (
+                    current.status != self.Status.ACTIVE and
+                    self.status == self.Status.ACTIVE
+                )
+
+                if is_transitioning_to_active:
+                    # Check if any field other than allowed fields has changed
+                    for field in self._meta.fields:
+                        field_name = field.name
+                        if field_name in _ALLOWED_FIELDS_ON_ACTIVATE:
+                            continue
+
+                        # Compare current value with database value
+                        current_value = getattr(current, field_name)
+                        new_value = getattr(self, field_name)
+                        if current_value != new_value:
+                            raise ValueError(
+                                f"Cannot modify '{field_name}' when activating template. "
+                                f"Activate first, then create a new version for changes."
+                            )
+
+                # Also block modifications if already ACTIVE
+                if self.status == self.Status.ACTIVE and current.status == self.Status.ACTIVE:
+                    raise ValueError("Cannot modify an active template. Create a new version instead.")
+
         super().save(*args, **kwargs)
 
 

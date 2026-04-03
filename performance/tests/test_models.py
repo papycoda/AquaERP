@@ -166,3 +166,34 @@ def test_performance_template_immutable_when_active():
     template.name = "Updated Name"
     with pytest.raises(ValueError, match="Cannot modify an active template"):
         template.save()
+
+
+@pytest.mark.django_db
+def test_performance_template_cannot_modify_fields_during_activation():
+    """Cannot modify tracked fields when transitioning from DRAFT to ACTIVE."""
+    org = Org.objects.create(name="Test Org")
+    template = PerformanceTemplate.objects.create(
+        org=org,
+        name="Annual Review",
+        code="ANNUAL",
+        version=1,
+        status=PerformanceTemplate.Status.DRAFT,
+        scoring_model=ScoringModel.PRIMARY_ONLY
+    )
+
+    # Try to change name and activate in the same save
+    template.name = "Changed Name"
+    template.status = PerformanceTemplate.Status.ACTIVE
+    with pytest.raises(ValueError, match="Cannot modify 'name' when activating template"):
+        template.save()
+
+    # Try to change scoring_model and activate
+    template.name = "Annual Review"  # revert name
+    template.scoring_model = ScoringModel.WEIGHTED_AVERAGE
+    with pytest.raises(ValueError, match="Cannot modify 'scoring_model' when activating template"):
+        template.save()
+
+    # Proper activation should work (only status change)
+    template.scoring_model = ScoringModel.PRIMARY_ONLY  # revert
+    template.status = PerformanceTemplate.Status.ACTIVE
+    template.save()  # Should succeed
