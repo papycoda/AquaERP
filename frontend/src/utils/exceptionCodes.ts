@@ -2,17 +2,25 @@
  * Exception Code to Human-Readable Label Mapping
  */
 
-import type { ExceptionCode } from '../types';
-
-export const EXCEPTION_CODE_LABELS: Record<ExceptionCode, string> = {
+export const EXCEPTION_CODE_LABELS: Record<string, string> = {
   GPS_ISSUE: 'GPS Issue',
   SUSPICIOUS_ACTIVITY: 'Suspicious Activity',
   SESSION_ERROR: 'Session Error',
   GEOFENCE_VIOLATION: 'Geofence Violation',
   MISSING_CLOCK_OUT: 'Missing Clock Out',
+  GPS_MISSING: 'GPS Missing',
+  GPS_POOR_ACCURACY: 'GPS Poor Accuracy',
+  DEVICE_CHANGED: 'Device Changed',
+  OFFLINE_CLOCK: 'Offline Clock',
+  BURST_EVENTS: 'Burst Events',
+  OVERLAPPING_SESSION: 'Overlapping Session',
+  OUT_WITHOUT_IN: 'Clock Out Without Clock In',
+  BREAK_OVERLAP: 'Break Overlap',
+  BREAK_END_WITHOUT_START: 'Break End Without Start',
+  OUTSIDE_GEOFENCE: 'Outside Geofence',
 };
 
-export function getExceptionCodeLabel(code: ExceptionCode): string {
+export function getExceptionCodeLabel(code: string): string {
   return EXCEPTION_CODE_LABELS[code] || code;
 }
 

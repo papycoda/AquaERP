@@ -147,6 +147,8 @@ src/
 
 ## Exception Codes
 
+The exceptions API keeps `code` backward-compatible for existing clients and may also return `raw_code` with the more specific backend value.
+
 | Code | Label | Description |
 |------|-------|-------------|
 | GPS_ISSUE | GPS Issue | Missing coordinates or poor accuracy |

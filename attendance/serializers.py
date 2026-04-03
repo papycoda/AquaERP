@@ -28,7 +28,6 @@ class AttendanceEventCreateSerializer(serializers.Serializer):
     device_id = serializers.CharField(max_length=64)
     ip = serializers.CharField(max_length=45, required=False, allow_null=True)
     user_agent = serializers.CharField(required=False, allow_null=True)
-    work_note = serializers.CharField(required=False, allow_null=True, allow_blank=True)
 
 
 class AttendanceDaySerializer(serializers.Serializer):

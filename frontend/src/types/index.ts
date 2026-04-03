@@ -375,7 +375,20 @@ export type ExceptionCode =
   | 'SUSPICIOUS_ACTIVITY'
   | 'SESSION_ERROR'
   | 'GEOFENCE_VIOLATION'
-  | 'MISSING_CLOCK_OUT'
+  | 'MISSING_CLOCK_OUT';
+
+export type RawExceptionCode =
+  | ExceptionCode
+  | 'GPS_MISSING'
+  | 'GPS_POOR_ACCURACY'
+  | 'DEVICE_CHANGED'
+  | 'OFFLINE_CLOCK'
+  | 'BURST_EVENTS'
+  | 'OVERLAPPING_SESSION'
+  | 'OUT_WITHOUT_IN'
+  | 'BREAK_OVERLAP'
+  | 'BREAK_END_WITHOUT_START'
+  | 'OUTSIDE_GEOFENCE';
 
 export interface ExceptionFlag {
   id: string;
@@ -385,6 +398,7 @@ export interface ExceptionFlag {
   manager?: string;
   manager_name?: string;
   code: ExceptionCode;
+  raw_code?: RawExceptionCode;
   severity: ExceptionSeverity;
   entity_type?: string;
   entity_id?: string;

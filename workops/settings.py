@@ -61,6 +61,18 @@ INSTALLED_APPS = [
     'notifications',
 ]
 
+# Multi-tenancy: Paths that skip tenant resolution
+# These endpoints should work without tenant context filtering
+TENANT_SKIP_PATHS = [
+    '/admin/',
+    '/api/schema/',
+    '/api/docs/',
+    '/health/',
+    '/metrics/',
+    '/static/',
+    '/media/',
+]
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -68,6 +80,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.middleware.TenantMiddleware',  # MUST be after AuthenticationMiddleware
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

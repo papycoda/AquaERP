@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 from attendance.models import AttendanceEvent
 from audit.models import AuditLog
 from core.models import Assignment, Client, ClientSite, Department, EmployeeProfile, LegalEntity, Org, Project
+from core.context import clear_tenant_context
 from exceptions.models import ExceptionFlag
 from holidays.models import Holiday
 from leave.models import LeaveBalance, LeaveRequest, LeaveType
@@ -43,6 +44,9 @@ class AcceptanceTests(APITestCase):
         return profile
 
     def setUp(self):
+        # Clear tenant context before setting up test data
+        clear_tenant_context()
+
         self.user_model = get_user_model()
         self.org = Org.objects.create(name='Acme Org')
 
@@ -208,7 +212,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GPS_ISSUE',
+                code='GPS_MISSING',
                 severity=ExceptionFlag.Severity.MEDIUM,
             ).exists()
         )
@@ -223,7 +227,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GPS_ISSUE',
+                code='GPS_POOR_ACCURACY',
             ).exists()
         )
 
@@ -242,7 +246,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='SUSPICIOUS_ACTIVITY',
+                code='DEVICE_CHANGED',
                 severity=ExceptionFlag.Severity.HIGH,
             ).exists()
         )
@@ -256,7 +260,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='SESSION_ERROR',
+                code='OVERLAPPING_SESSION',
             ).exists()
         )
 
@@ -275,7 +279,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GEOFENCE_VIOLATION',
+                code='OUTSIDE_GEOFENCE',
                 severity=ExceptionFlag.Severity.HIGH,
             ).exists()
         )
@@ -295,7 +299,7 @@ class AcceptanceTests(APITestCase):
             ExceptionFlag.objects.filter(
                 org=self.org,
                 employee=self.employee_profile,
-                code='GEOFENCE_VIOLATION',
+                code='OUTSIDE_GEOFENCE',
             ).exists()
         )
 

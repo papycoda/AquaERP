@@ -2,6 +2,8 @@ import uuid
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
+from .managers import TenantManager
+
 
 class UserManager(BaseUserManager):
     """Custom user manager for email-based authentication."""
@@ -39,6 +41,11 @@ class AbstractBaseModel(models.Model):
     org = models.ForeignKey('Org', on_delete=models.CASCADE, related_name='%(class)s_set')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # TenantManager provides automatic org filtering for multi-tenancy
+    objects = TenantManager()
+    # all_objects bypasses tenant filtering (used by tests, migrations, admin operations)
+    all_objects = models.Manager()
 
     class Meta:
         abstract = True

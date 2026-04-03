@@ -952,6 +952,43 @@ class EndToEndEndpointTests(APITestCase):
         flag.refresh_from_db()
         self.assertEqual(flag.status, ExceptionFlag.Status.RESOLVED)
 
+    def test_exception_api_maps_granular_codes_to_legacy_categories(self):
+        event = AttendanceEvent.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            assignment=self.assignment,
+            type=AttendanceEvent.Type.IN,
+            device_id='dev1',
+        )
+        flag = ExceptionFlag.objects.create(
+            org=self.org,
+            employee=self.employee_profile,
+            manager=self.manager_profile,
+            severity=ExceptionFlag.Severity.MEDIUM,
+            code='GPS_MISSING',
+            entity_type=ExceptionFlag.EntityType.ATTENDANCE_EVENT,
+            entity_id=event.id,
+            status=ExceptionFlag.Status.OPEN,
+        )
+
+        self.auth_as(self.manager_user)
+
+        list_response = self.client.get('/api/exceptions/?status=OPEN')
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        payload = (
+            list_response.data['results']
+            if isinstance(list_response.data, dict) and 'results' in list_response.data
+            else list_response.data
+        )
+        item = next(entry for entry in payload if entry['id'] == str(flag.id))
+        self.assertEqual(item['code'], 'GPS_ISSUE')
+        self.assertEqual(item['raw_code'], 'GPS_MISSING')
+
+        detail_response = self.client.get(f'/api/exceptions/{flag.id}/')
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.data['code'], 'GPS_ISSUE')
+        self.assertEqual(detail_response.data['raw_code'], 'GPS_MISSING')
+
     def test_manager_exception_list_excludes_cross_org_bad_manager_links(self):
         _, cross_profile = self._create_profile(
             email='cross-org-report@orgb.com',
