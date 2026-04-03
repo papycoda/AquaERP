@@ -297,3 +297,137 @@ class AppraisalRecord(AbstractBaseModel):
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.cycle.name}"
+
+
+class AppraisalReviewerAssignment(AbstractBaseModel):
+    """Single source of truth for reviewer assignments."""
+    class ReviewerRole(models.TextChoices):
+        SELF = 'SELF', 'Self'
+        PRIMARY = 'PRIMARY', 'Primary Reviewer'
+        SECONDARY = 'SECONDARY', 'Secondary Reviewer'
+        DEPARTMENT_HEAD = 'DEPARTMENT_HEAD', 'Department Head'
+
+    class ContributionMode(models.TextChoices):
+        OFFICIAL = 'OFFICIAL', 'Official'
+        ADVISORY = 'ADVISORY', 'Advisory'
+        NONE = 'NONE', 'None'
+
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        IN_PROGRESS = 'IN_PROGRESS', 'In Progress'
+        SUBMITTED = 'SUBMITTED', 'Submitted'
+        SKIPPED = 'SKIPPED', 'Skipped'
+
+    appraisal = models.ForeignKey(AppraisalRecord, on_delete=models.CASCADE, related_name='reviewer_assignments')
+    reviewer = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='review_assignments')
+    reviewer_role = models.CharField(max_length=20, choices=ReviewerRole.choices)
+    contribution_mode = models.CharField(max_length=20, choices=ContributionMode.choices,
+                                         default=ContributionMode.OFFICIAL)
+    score_weight = models.DecimalField(max_digits=5, decimal_places=2, default=1.0)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    due_date = models.DateField(null=True, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [['org', 'appraisal', 'reviewer_role']]
+        db_table = 'appraisal_reviewer_assignments'
+        indexes = [
+            models.Index(fields=['reviewer', 'status']),
+            models.Index(fields=['appraisal', 'status']),
+            models.Index(fields=['appraisal']),
+        ]
+
+    def __str__(self):
+        return f"{self.reviewer.user.get_full_name()} - {self.reviewer_role}"
+
+
+class AppraisalResponse(AbstractBaseModel):
+    """Actual answers by reviewer against template items."""
+    appraisal = models.ForeignKey(AppraisalRecord, on_delete=models.CASCADE, related_name='responses')
+    reviewer_assignment = models.ForeignKey(AppraisalReviewerAssignment, on_delete=models.CASCADE,
+                                            related_name='responses')
+    template_item = models.ForeignKey(PerformanceTemplateItem, on_delete=models.PROTECT,
+                                      related_name='responses')
+    actor = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='appraisal_responses')
+    numeric_value = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    text_value = models.TextField(blank=True)
+    json_value = models.JSONField(default=dict, blank=True)
+    is_submitted = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = [['org', 'appraisal', 'reviewer_assignment', 'template_item']]
+        db_table = 'appraisal_responses'
+        indexes = [
+            models.Index(fields=['appraisal']),
+            models.Index(fields=['reviewer_assignment']),
+            models.Index(fields=['appraisal', 'is_submitted']),
+        ]
+
+
+class AppraisalSectionScore(AbstractBaseModel):
+    """Persisted score breakdown per section per reviewer context."""
+    class ScoreContext(models.TextChoices):
+        SELF = 'SELF', 'Self'
+        PRIMARY = 'PRIMARY', 'Primary'
+        SECONDARY = 'SECONDARY', 'Secondary'
+        OFFICIAL = 'OFFICIAL', 'Official'
+
+    appraisal = models.ForeignKey(AppraisalRecord, on_delete=models.CASCADE, related_name='section_scores')
+    template_section = models.ForeignKey(PerformanceTemplateSection, on_delete=models.PROTECT,
+                                        related_name='scores')
+    score_context = models.CharField(max_length=20, choices=ScoreContext.choices)
+    raw_score = models.DecimalField(max_digits=5, decimal_places=2)
+    weighted_score = models.DecimalField(max_digits=5, decimal_places=2)
+    normalized_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    calculated_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [['org', 'appraisal', 'template_section', 'score_context']]
+        db_table = 'appraisal_section_scores'
+
+
+class AppraisalSignoff(AbstractBaseModel):
+    """Tracks approvals and acknowledgments."""
+    class SignoffRole(models.TextChoices):
+        EMPLOYEE = 'EMPLOYEE', 'Employee Acknowledgment'
+        MANAGER = 'MANAGER', 'Manager Approval'
+        HR = 'HR', 'HR Review'
+        DEPARTMENT_HEAD = 'DEPARTMENT_HEAD', 'Department Head'
+
+    class Action(models.TextChoices):
+        APPROVE = 'APPROVE', 'Approve'
+        ACKNOWLEDGE = 'ACKNOWLEDGE', 'Acknowledge'
+        REQUEST_CHANGES = 'REQUEST_CHANGES', 'Request Changes'
+        REJECT = 'REJECT', 'Reject'
+
+    appraisal = models.ForeignKey(AppraisalRecord, on_delete=models.CASCADE, related_name='signoffs')
+    reviewer_assignment = models.ForeignKey(AppraisalReviewerAssignment, on_delete=models.SET_NULL,
+                                            null=True, blank=True, related_name='signoffs')
+    signoff_role = models.CharField(max_length=20, choices=SignoffRole.choices)
+    actor = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='appraisal_signoffs')
+    action = models.CharField(max_length=20, choices=Action.choices)
+    comment = models.TextField(blank=True)
+    acted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'appraisal_signoffs'
+
+
+class DevelopmentPlan(AbstractBaseModel):
+    """Post-review action items for employee development."""
+    class Status(models.TextChoices):
+        NOT_STARTED = 'NOT_STARTED', 'Not Started'
+        IN_PROGRESS = 'IN_PROGRESS', 'In Progress'
+        COMPLETE = 'COMPLETE', 'Complete'
+        CANCELLED = 'CANCELLED', 'Cancelled'
+
+    appraisal = models.ForeignKey(AppraisalRecord, on_delete=models.CASCADE, related_name='development_plans')
+    title = models.CharField(max_length=255)
+    development_area = models.CharField(max_length=100)
+    action_item = models.TextField()
+    owner = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='owned_development_plans')
+    target_date = models.DateField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NOT_STARTED)
+
+    class Meta:
+        db_table = 'development_plans'
