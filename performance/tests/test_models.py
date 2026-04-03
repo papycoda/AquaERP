@@ -1,5 +1,10 @@
 import pytest
-from performance.models import RatingScale, RatingScaleOption
+from performance.models import (
+    RatingScale,
+    RatingScaleOption,
+    PerformanceTemplate,
+    ScoringModel,
+)
 from core.models import Org
 
 
@@ -141,3 +146,23 @@ def test_rating_scale_options_sorted():
     assert options[0].label == "Excellent"
     assert options[1].label == "Average"
     assert options[2].label == "Poor"
+
+
+@pytest.mark.django_db
+def test_performance_template_immutable_when_active():
+    """Active templates cannot be modified."""
+    org = Org.objects.create(name="Test Org")
+    template = PerformanceTemplate.objects.create(
+        org=org,
+        name="Annual Review",
+        code="ANNUAL",
+        version=1,
+        status=PerformanceTemplate.Status.DRAFT
+    )
+    template.status = PerformanceTemplate.Status.ACTIVE
+    template.save()
+
+    # Try to modify active template
+    template.name = "Updated Name"
+    with pytest.raises(ValueError, match="Cannot modify an active template"):
+        template.save()

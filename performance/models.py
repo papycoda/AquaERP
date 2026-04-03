@@ -1,5 +1,5 @@
 from django.db import models
-from core.models import AbstractBaseModel, Org
+from core.models import AbstractBaseModel, Org, EmployeeProfile, Department
 
 
 class RatingScale(AbstractBaseModel):
@@ -47,3 +47,122 @@ class RatingScaleOption(AbstractBaseModel):
 
     def __str__(self):
         return f"{self.value} - {self.label}"
+
+
+class ScoringModel(models.TextChoices):
+    PRIMARY_ONLY = 'PRIMARY_ONLY', 'Primary Reviewer Only'
+    WEIGHTED_AVERAGE = 'WEIGHTED_AVERAGE', 'Weighted Average'
+    AVERAGE_ALL = 'AVERAGE_ALL', 'Average of All Reviewers'
+    SELF_PLUS_PRIMARY = 'SELF_PLUS_PRIMARY', 'Self + Primary Average'
+
+
+class PerformanceTemplate(AbstractBaseModel):
+    """Performance review template. One row per version."""
+    class Status(models.TextChoices):
+        DRAFT = 'DRAFT', 'Draft'
+        ACTIVE = 'ACTIVE', 'Active'
+        ARCHIVED = 'ARCHIVED', 'Archived'
+
+    name = models.CharField(max_length=255)
+    code = models.CharField(max_length=50)
+    version = models.IntegerField(default=1)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+
+    scoring_model = models.CharField(max_length=30, choices=ScoringModel.choices,
+                                    default=ScoringModel.PRIMARY_ONLY)
+    scoring_params = models.JSONField(default=dict, blank=True)
+    normalization_target = models.DecimalField(max_digits=5, decimal_places=2, null=True)
+    signoff_policy = models.JSONField(default=dict, blank=True)
+
+    activated_at = models.DateTimeField(null=True, blank=True)
+    activated_by = models.ForeignKey(EmployeeProfile, on_delete=models.SET_NULL,
+                                     null=True, blank=True, related_name='activated_templates')
+
+    class Meta:
+        unique_together = [['org', 'code', 'version']]
+        db_table = 'performance_templates'
+        verbose_name = 'Performance Template'
+        verbose_name_plural = 'Performance Templates'
+        indexes = [
+            models.Index(fields=['org', 'code', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} v{self.version} ({self.status})"
+
+    def save(self, *args, **kwargs):
+        if self.pk and self.status == self.Status.ACTIVE:
+            current = PerformanceTemplate.objects.get(pk=self.pk)
+            if current.status == self.Status.ACTIVE:
+                raise ValueError("Cannot modify an active template. Create a new version instead.")
+        super().save(*args, **kwargs)
+
+
+class PerformanceTemplateSection(AbstractBaseModel):
+    """Section within a template."""
+    class SectionType(models.TextChoices):
+        RATING = 'RATING', 'Rating Questions'
+        TARGET_ACTUAL = 'TARGET_ACTUAL', 'Target vs Actual'
+        TEXT = 'TEXT', 'Open-ended Text'
+
+    template = models.ForeignKey(PerformanceTemplate, on_delete=models.CASCADE,
+                                 related_name='sections')
+    key = models.CharField(max_length=50)
+    title = models.CharField(max_length=255)
+    section_type = models.CharField(max_length=50, choices=SectionType.choices)
+    weight = models.DecimalField(max_digits=5, decimal_places=2, default=1.0)
+    sort_order = models.IntegerField(default=0)
+    is_scored = models.BooleanField(default=True)
+    is_required = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = [['org', 'template', 'key']]
+        db_table = 'performance_template_sections'
+
+    def __str__(self):
+        return self.title
+
+
+class PerformanceTemplateItem(AbstractBaseModel):
+    """Individual question/item within a section."""
+    class ItemType(models.TextChoices):
+        RATING = 'RATING', 'Rating Selection'
+        TARGET_ACTUAL = 'TARGET_ACTUAL', 'Target vs Actual Input'
+        TEXT = 'TEXT', 'Text Response'
+
+    section = models.ForeignKey(PerformanceTemplateSection, on_delete=models.CASCADE,
+                                related_name='items')
+    key = models.CharField(max_length=50)
+    label = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    item_type = models.CharField(max_length=50, choices=ItemType.choices)
+    weight = models.DecimalField(max_digits=5, decimal_places=2, default=1.0)
+    rating_scale = models.ForeignKey(RatingScale, on_delete=models.PROTECT, null=True, blank=True)
+    is_required = models.BooleanField(default=True)
+    affects_score = models.BooleanField(default=True)
+    visibility_rules = models.JSONField(default=dict, blank=True)
+    sort_order = models.IntegerField(default=0)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        unique_together = [['org', 'section', 'key']]
+        db_table = 'performance_template_items'
+
+    def __str__(self):
+        return self.label
+
+
+class PerformanceTemplateScope(AbstractBaseModel):
+    """Defines where a template applies."""
+    template = models.ForeignKey(PerformanceTemplate, on_delete=models.CASCADE,
+                                 related_name='scopes')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, null=True, blank=True,
+                                   related_name='template_scopes')
+    priority = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'performance_template_scopes'
+        indexes = [
+            models.Index(fields=['org', 'department', 'is_active']),
+        ]
