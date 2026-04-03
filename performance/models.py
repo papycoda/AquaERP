@@ -237,3 +237,63 @@ class PerformanceCycle(AbstractBaseModel):
 
     def __str__(self):
         return f"{self.name} ({self.code})"
+
+
+class AppraisalRecord(AbstractBaseModel):
+    """One appraisal per employee per cycle."""
+    class Status(models.TextChoices):
+        NOT_ASSIGNED = 'NOT_ASSIGNED', 'Not Assigned'
+        ASSIGNED = 'ASSIGNED', 'Assigned'
+        SELF_REVIEW = 'SELF_REVIEW', 'Self Review in Progress'
+        UNDER_REVIEW = 'UNDER_REVIEW', 'Under Review'
+        READY = 'READY', 'Review Complete'
+        PENDING_SIGNOFF = 'PENDING_SIGNOFF', 'Pending Sign-off'
+        PUBLISHED = 'PUBLISHED', 'Published'
+        ACKNOWLEDGED = 'ACKNOWLEDGED', 'Acknowledged'
+        LOCKED = 'LOCKED', 'Locked'
+
+    cycle = models.ForeignKey(PerformanceCycle, on_delete=models.CASCADE, related_name='appraisals')
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='appraisals')
+
+    employee_department_snapshot = models.ForeignKey(
+        Department,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='+'
+    )
+    employee_manager_snapshot = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+'
+    )
+
+    template = models.ForeignKey(PerformanceTemplate, on_delete=models.PROTECT, related_name='appraisals')
+    template_version = models.IntegerField()
+    template_snapshot = models.JSONField(default=dict)
+
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.ASSIGNED)
+
+    official_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    official_rating_label = models.CharField(max_length=100, null=True, blank=True)
+    self_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    variance_score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+
+    published_at = models.DateTimeField(null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [['org', 'cycle', 'employee']]
+        db_table = 'appraisal_records'
+        verbose_name = 'Appraisal Record'
+        verbose_name_plural = 'Appraisal Records'
+        indexes = [
+            models.Index(fields=['cycle', 'status']),
+            models.Index(fields=['employee']),
+            models.Index(fields=['org', 'cycle']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"{self.employee.user.get_full_name()} - {self.cycle.name}"
