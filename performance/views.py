@@ -25,6 +25,8 @@ from .serializers import (
     AppraisalSignoffSerializer, AppraisalSectionScoreSerializer, DevelopmentPlanSerializer,
 )
 from core.permissions import IsManagerOrAdmin, IsOrgAdmin
+from .services.workflow import AppraisalWorkflow, InvalidTransitionError
+from audit.services import log_action
 
 
 @extend_schema_view(
@@ -105,6 +107,7 @@ class PerformanceTemplateViewSet(viewsets.ModelViewSet):
         Only DRAFT templates can be activated.
         """
         template = self.get_object()
+        employee = request.user.employee_profile
 
         # Validate template can be activated
         if template.status != template.Status.DRAFT:
@@ -113,10 +116,22 @@ class PerformanceTemplateViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        from_status = template.status
         template.status = template.Status.ACTIVE
         template.activated_at = timezone.now()
-        template.activated_by = request.user.employee_profile
+        template.activated_by = employee
         template.save()
+
+        # Audit log
+        log_action(
+            org=template.org,
+            actor=employee,
+            action='template_activate',
+            entity_type='PerformanceTemplate',
+            entity_id=str(template.id),
+            before={'status': from_status},
+            after={'status': template.Status.ACTIVE, 'activated_at': template.activated_at.isoformat()},
+        )
 
         return Response(
             {'status': 'activated', 'activated_at': template.activated_at.isoformat()},
@@ -254,7 +269,7 @@ class AppraisalRecordViewSet(viewsets.ModelViewSet):
 
     @extend_schema(
         summary='Save draft responses',
-        description='Save draft responses for an appraisal',
+        description='Save draft responses for an appraisal without submitting',
         request=AppraisalResponseSerializer,
         responses={200: dict},
     )
@@ -263,49 +278,96 @@ class AppraisalRecordViewSet(viewsets.ModelViewSet):
         """
         Save draft responses for an appraisal.
         Allows users to save progress without submitting.
+
+        V1: Basic implementation that validates access and logs the action.
+        Full response processing (creating/updating AppraisalResponse records)
+        will be implemented in V2 once the response data model is finalized.
         """
         appraisal = self.get_object()
+        employee = request.user.employee_profile
 
         # Verify user has access to this appraisal
-        employee = request.user.employee_profile
-        if appraisal.employee != employee:
-            # Check if user is a reviewer
-            if not appraisal.reviewer_assignments.filter(reviewer=employee).exists():
-                return Response(
-                    {'error': 'You do not have permission to save responses for this appraisal'},
-                    status=status.HTTP_403_FORBIDDEN
-                )
+        is_employee = appraisal.employee == employee
+        is_reviewer = appraisal.reviewer_assignments.filter(reviewer=employee).exists()
 
-        # Implementation would process request.data and save responses
-        # This is a placeholder for the actual response processing logic
+        if not (is_employee or is_reviewer):
+            return Response(
+                {'error': 'You do not have permission to save responses for this appraisal'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        # V1: Log the draft save action for audit trail
+        # Full response processing will be added in V2
+        log_action(
+            org=appraisal.org,
+            actor=employee,
+            action='appraisal_save_draft',
+            entity_type='AppraisalRecord',
+            entity_id=str(appraisal.id),
+            before={'status': appraisal.status},
+            after={
+                'status': appraisal.status,
+                'actor_type': 'employee' if is_employee else 'reviewer',
+            },
+        )
+
+        # V1 TODO: Process request.data and create/update AppraisalResponse records
+        # Expected payload format:
+        # {
+        #   "responses": [
+        #     {"item_id": uuid, "rating_value": 3, "comment": "..."},
+        #     ...
+        #   ],
+        #   "section_scores": [
+        #     {"section_id": uuid, "score": 4.2},
+        #     ...
+        #   ]
+        # }
+        # For V1, we acknowledge the save without processing responses
+
         return Response(
-            {'status': 'draft_saved', 'appraisal_id': str(appraisal.id)},
+            {
+                'status': 'draft_saved',
+                'appraisal_id': str(appraisal.id),
+                'message': 'Draft acknowledged. Full response processing coming in V2.'
+            },
             status=status.HTTP_200_OK
         )
 
     @extend_schema(
         summary='Submit appraisal',
-        description='Submit an appraisal for review',
-        responses={200: dict, 400: dict},
+        description='Submit an appraisal for review with workflow validation',
+        responses={200: dict, 400: dict, 403: dict},
     )
     @action(detail=True, methods=['post'])
     def submit(self, request, pk=None):
         """
         Submit an appraisal for review.
+        Uses AppraisalWorkflow for status transition validation and audit logging.
         """
         appraisal = self.get_object()
+        employee = request.user.employee_profile
 
         # Verify user owns this appraisal
-        employee = request.user.employee_profile
         if appraisal.employee != employee:
             return Response(
                 {'error': 'You can only submit your own appraisal'},
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Update status
-        appraisal.status = AppraisalRecord.Status.UNDER_REVIEW
-        appraisal.save(update_fields=['status'])
+        # Use workflow service for validated transition
+        try:
+            AppraisalWorkflow.transition(
+                appraisal=appraisal,
+                to_status=AppraisalRecord.Status.UNDER_REVIEW,
+                actor=employee,
+                comment='Employee submitted appraisal for review',
+            )
+        except InvalidTransitionError as e:
+            return Response(
+                {'error': f'Cannot submit appraisal: {str(e)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         return Response(
             {'status': 'submitted', 'appraisal_id': str(appraisal.id)},
