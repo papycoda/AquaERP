@@ -2,7 +2,7 @@
  * Leave Page - Leave Balances and Requests
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLeaveBalances, useLeaveRequests, useLeaveTypes, useCreateLeaveRequest } from '../../hooks';
 import { formatDate, formatFullDate } from '../../utils/format';
 import { Card, Button, Input, Textarea, Select, Modal, Skeleton, LeaveRequestStatusBadge } from '../../components/common';
@@ -12,7 +12,7 @@ import type { LeaveRequestStatus, LeaveRequestCreate } from '../../types';
 export function LeavePage() {
   const { data: balances, isLoading: balancesLoading } = useLeaveBalances();
   const { data: requests, isLoading: requestsLoading } = useLeaveRequests();
-  const { data: types } = useLeaveTypes();
+  const { data: types, isLoading: typesLoading } = useLeaveTypes();
   const createRequest = useCreateLeaveRequest();
 
   const [showModal, setShowModal] = useState(false);
@@ -23,6 +23,17 @@ export function LeavePage() {
     reason: ''
   });
   const [apiError, setApiError] = useState<string>('');
+
+  useEffect(() => {
+    if (!showModal || formData.leave_type_id || !types?.length) {
+      return;
+    }
+
+    setFormData((current) => ({
+      ...current,
+      leave_type_id: types[0].id
+    }));
+  }, [formData.leave_type_id, showModal, types]);
 
   const openModal = () => {
     // Set default dates to next Monday
@@ -45,6 +56,11 @@ export function LeavePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setApiError('');
+
+    if (!formData.leave_type_id) {
+      setApiError('Select a leave type before submitting your request.');
+      return;
+    }
 
     try {
       const payload: LeaveRequestCreate = {
@@ -119,7 +135,7 @@ export function LeavePage() {
       )}
 
       {/* Create Request Button */}
-      <Button onClick={openModal} className="w-full" size="lg">
+      <Button onClick={openModal} className="w-full" size="lg" disabled={typesLoading}>
         + Request Leave
       </Button>
 
@@ -176,10 +192,12 @@ export function LeavePage() {
             label="Leave Type"
             value={formData.leave_type_id}
             onChange={(e) => setFormData({ ...formData, leave_type_id: e.target.value })}
+            placeholder={typesLoading ? 'Loading leave types...' : 'Select leave type'}
             options={types?.map(t => ({
               value: t.id,
               label: t.name
             })) || []}
+            disabled={typesLoading || !types?.length}
             required
           />
 

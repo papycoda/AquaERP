@@ -5,13 +5,29 @@ This module provides common mixins to eliminate code duplication across views.
 """
 
 from django.db.models import Q, QuerySet
-from rest_framework import status
-from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.negotiation import DefaultContentNegotiation
+from rest_framework import permissions
 
 from .models import EmployeeProfile
-from .permissions import get_fresh_employee_profile
+from .permissions import get_request_employee, IsManagerOrAdmin
+
+
+class ManagerWriteMixin:
+    """
+    Allow reads for all authenticated users, writes require manager/admin.
+
+    GET, HEAD, OPTIONS: Any authenticated user
+    POST, PUT, PATCH, DELETE: Manager or Admin only
+
+    Usage:
+        class MyView(ManagerWriteMixin, generics.ListCreateAPIView):
+            serializer_class = MySerializer
+            # No need to override get_permissions()
+    """
+
+    def get_permissions(self):
+        if self.request.method in ['POST', 'PUT', 'PATCH', 'DELETE']:
+            return [permissions.IsAuthenticated(), IsManagerOrAdmin()]
+        return [permissions.IsAuthenticated()]
 
 
 class EmployeeFilterMixin:
@@ -40,7 +56,7 @@ class EmployeeFilterMixin:
         """
         Get the base EmployeeProfile queryset with org filtering and optimization.
         """
-        employee = self.request.user.employee_profile
+        employee = get_request_employee(self.request)
         return EmployeeProfile.objects.filter(
             org=employee.org
         ).select_related(
@@ -140,7 +156,7 @@ class EmployeeRequiredMixin:
         super().initial(request, *args, **kwargs)
 
         # Now request.user is properly authenticated by DRF
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
 
         if not employee:
             # Provide a more helpful error message
@@ -152,3 +168,60 @@ class EmployeeRequiredMixin:
             raise PermissionDenied(detail=error_detail)
 
         setattr(self, self.employee_profile_attr, employee)
+
+
+class AuditLogMixin:
+    """
+    Mixin for views that need audit logging capabilities.
+
+    Provides a standardized method to log audit actions via the audit module.
+    The mixin automatically extracts the employee and organization from the
+    authenticated request.
+
+    Usage:
+        class MyView(AuditLogMixin, generics.GenericAPIView):
+            permission_classes = [IsAuthenticated]
+
+            def post(self, request):
+                # Perform action...
+                self.log_audit(
+                    action='create_entity',
+                    entity_type='MyModel',
+                    entity_id=obj.id,
+                    after={'field': 'value'}
+                )
+    """
+
+    def log_audit(
+        self,
+        action: str,
+        entity_type: str,
+        entity_id: str,
+        after: dict,
+        before: dict | None = None
+    ) -> None:
+        """
+        Log an audit action for this request.
+
+        Args:
+            action: The action performed (create, update, delete, etc.)
+            entity_type: Type of entity being modified
+            entity_id: ID of the entity
+            after: State after change
+            before: State before change (for updates)
+        """
+        from audit.services import log_action
+
+        employee = getattr(self.request.user, 'employee_profile', None)
+        if not employee:
+            return
+
+        log_action(
+            org=employee.org,
+            actor=employee,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            before=before,
+            after=after
+        )

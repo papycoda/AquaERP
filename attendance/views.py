@@ -4,7 +4,8 @@ from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from datetime import timedelta
 from django.utils import timezone
-from .models import AttendanceEvent
+from core.utils import parse_date_param
+from core.exceptions import ValidationError, NotFoundError
 from .serializers import AttendanceEventSerializer, AttendanceEventCreateSerializer, AttendanceDaySerializer
 from .services import (
     create_attendance_event,
@@ -35,10 +36,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
         # Block edits when the employee's week is locked by submitted/approved timesheet.
         event_date = timezone.localdate()
         if is_week_locked_for_employee(employee, event_date):
-            return Response(
-                {'error': 'Timesheet is locked for this week'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Timesheet is locked for this week')
 
         # Get assignment
         try:
@@ -47,10 +45,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
                 org=employee.org
             )
         except Assignment.DoesNotExist:
-            return Response(
-                {'error': 'Assignment not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Assignment not found')
 
         # Create attendance event
         try:
@@ -67,10 +62,7 @@ class AttendanceEventCreateView(generics.GenericAPIView):
                 user_agent=serializer.validated_data.get('user_agent')
             )
         except ValueError as e:
-            return Response(
-                {'error': str(e)},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError(str(e))
 
         # Serialize response
         event_serializer = AttendanceEventSerializer(event)
@@ -95,19 +87,11 @@ class AttendanceDayView(generics.GenericAPIView):
     def get(self, request):
         date_str = request.query_params.get('date')
         if not date_str:
-            return Response(
-                {'error': 'date query parameter is required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('date query parameter is required')
 
-        from datetime import datetime
-        try:
-            date = datetime.strptime(date_str, '%Y-%m-%d').date()
-        except ValueError:
-            return Response(
-                {'error': 'Invalid date format. Use YYYY-MM-DD'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        date = parse_date_param(date_str)
+        if date is None:
+            raise ValidationError('Invalid date format. Use YYYY-MM-DD')
 
         employee = request.user.employee_profile
 
@@ -134,19 +118,11 @@ class AttendanceWeekView(generics.GenericAPIView):
     def get(self, request):
         week_start_str = request.query_params.get('week_start')
         if not week_start_str:
-            return Response(
-                {'error': 'week_start query parameter is required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('week_start query parameter is required')
 
-        from datetime import datetime
-        try:
-            week_start = datetime.strptime(week_start_str, '%Y-%m-%d').date()
-        except ValueError:
-            return Response(
-                {'error': 'Invalid date format. Use YYYY-MM-DD'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        week_start = parse_date_param(week_start_str)
+        if week_start is None:
+            raise ValidationError('Invalid date format. Use YYYY-MM-DD')
 
         employee = request.user.employee_profile
 

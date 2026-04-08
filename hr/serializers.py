@@ -5,7 +5,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from core.models import EmployeeProfile
 from core.serializers import UserSerializer
-from leave.models import LeaveType, LeaveBalance, LeaveRequest
+from leave.models import LeaveRequest
 from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer
 
 
@@ -132,22 +132,26 @@ class HRLeaveBalanceSerializer(LeaveBalanceSerializer):
 
     def get_used(self, obj):
         """Calculate used days from approved leave requests."""
-        used = LeaveRequest.objects.filter(
-            employee=obj.employee,
-            leave_type=obj.leave_type,
-            start_date__year=obj.year,
-            status=LeaveRequest.Status.APPROVED
-        ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
+        used = getattr(obj, 'used_days_total', None)
+        if used is None:
+            used = LeaveRequest.objects.filter(
+                employee=obj.employee,
+                leave_type=obj.leave_type,
+                start_date__year=obj.year,
+                status=LeaveRequest.Status.APPROVED
+            ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return used
 
     def get_pending(self, obj):
         """Calculate pending days from pending leave requests."""
-        pending = LeaveRequest.objects.filter(
-            employee=obj.employee,
-            leave_type=obj.leave_type,
-            start_date__year=obj.year,
-            status=LeaveRequest.Status.PENDING
-        ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
+        pending = getattr(obj, 'pending_days_total', None)
+        if pending is None:
+            pending = LeaveRequest.objects.filter(
+                employee=obj.employee,
+                leave_type=obj.leave_type,
+                start_date__year=obj.year,
+                status=LeaveRequest.Status.PENDING
+            ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return pending
 
 
@@ -623,7 +627,6 @@ class WeeklyFlightBulkSerializer(serializers.Serializer):
 
     def validate_week_start(self, value):
         """Validate week_start is a Monday."""
-        from datetime import date
         weekday = value.weekday()
         if weekday != 0:
             raise serializers.ValidationError(

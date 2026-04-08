@@ -3,14 +3,14 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from django.utils import timezone
-from datetime import datetime
 from .models import Timesheet
 from .serializers import TimesheetDetailSerializer, TimesheetListSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
-from core.permissions import IsManagerOrAdmin
-from core.mixins import EmployeeRequiredMixin
-from audit.services import log_action
+from core.permissions import IsManagerOrAdmin, IsEmployeeSelfOrManagerOrAdmin
+from core.mixins import EmployeeRequiredMixin, AuditLogMixin
 from core.models import EmployeeProfile
+from core.utils import parse_date_param
+from core.exceptions import ValidationError, NotFoundError, PermissionDeniedError
 
 
 class CurrentTimesheetView(EmployeeRequiredMixin, generics.GenericAPIView):
@@ -58,10 +58,10 @@ class ManagerSubmittedTimesheetListView(EmployeeRequiredMixin, generics.ListAPIV
 
         week_start_str = self.request.query_params.get('week_start')
         if week_start_str:
-            try:
-                week_start = datetime.strptime(week_start_str, '%Y-%m-%d').date()
+            week_start = parse_date_param(week_start_str)
+            if week_start:
                 queryset = queryset.filter(week_start=week_start)
-            except ValueError:
+            else:
                 return Timesheet.objects.none()
 
         return queryset.select_related('employee__user', 'approved_by__user').order_by('-week_start', 'id')
@@ -71,7 +71,7 @@ class TimesheetDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
     """
     Get specific timesheet by ID.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsEmployeeSelfOrManagerOrAdmin]
     serializer_class = TimesheetDetailSerializer
     lookup_field = 'id'
 
@@ -79,31 +79,11 @@ class TimesheetDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
         summary='Get timesheet details',
         description='Retrieve specific timesheet by ID'
     )
-    def get(self, request, id):
-        employee = self.employee
-        try:
-            timesheet = Timesheet.objects.get(id=id, org=employee.org)
-        except Timesheet.DoesNotExist:
-            return Response(
-                {'error': 'Timesheet not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        is_self = timesheet.employee == employee
-        is_manager = timesheet.employee.manager == employee
-        is_admin = employee.role == employee.Role.ADMIN
-
-        if not (is_self or is_manager or is_admin):
-            return Response(
-                {'error': 'You are not authorized to view this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        serializer = TimesheetDetailSerializer(timesheet)
-        return Response(serializer.data)
+    def get_queryset(self):
+        return Timesheet.objects.filter(org=self.employee.org)
 
 
-class TimesheetSubmitView(EmployeeRequiredMixin, generics.GenericAPIView):
+class TimesheetSubmitView(AuditLogMixin, EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Submit timesheet for approval.
     """
@@ -119,16 +99,10 @@ class TimesheetSubmitView(EmployeeRequiredMixin, generics.GenericAPIView):
         try:
             timesheet = Timesheet.objects.get(id=id, org=employee.org, employee=employee)
         except Timesheet.DoesNotExist:
-            return Response(
-                {'error': 'Timesheet not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Timesheet not found')
 
         if timesheet.status != Timesheet.Status.DRAFT:
-            return Response(
-                {'error': 'Only draft timesheets can be submitted'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Only draft timesheets can be submitted')
 
         timesheet.status = Timesheet.Status.SUBMITTED
         timesheet.submitted_at = timezone.now()
@@ -136,9 +110,7 @@ class TimesheetSubmitView(EmployeeRequiredMixin, generics.GenericAPIView):
         timesheet.save()
 
         # Create audit log
-        log_action(
-            org=timesheet.org,
-            actor=employee,
+        self.log_audit(
             action='submit_timesheet',
             entity_type='Timesheet',
             entity_id=timesheet.id,
@@ -149,7 +121,7 @@ class TimesheetSubmitView(EmployeeRequiredMixin, generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class TimesheetApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
+class TimesheetApproveView(AuditLogMixin, EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Approve timesheet (manager only).
     """
@@ -165,23 +137,14 @@ class TimesheetApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
         try:
             timesheet = Timesheet.objects.get(id=id, org=manager.org)
         except Timesheet.DoesNotExist:
-            return Response(
-                {'error': 'Timesheet not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Timesheet not found')
 
         if timesheet.status != Timesheet.Status.SUBMITTED:
-            return Response(
-                {'error': 'Only submitted timesheets can be approved'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Only submitted timesheets can be approved')
 
         # Check if manager is employee's manager
         if timesheet.employee.manager != manager:
-            return Response(
-                {'error': 'You are not authorized to approve this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise PermissionDeniedError('You are not authorized to approve this timesheet')
 
         timesheet.status = Timesheet.Status.APPROVED
         timesheet.approved_at = timezone.now()
@@ -189,9 +152,7 @@ class TimesheetApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
         timesheet.save()
 
         # Create audit log
-        log_action(
-            org=timesheet.org,
-            actor=manager,
+        self.log_audit(
             action='TIMESHEET_APPROVED',
             entity_type='Timesheet',
             entity_id=timesheet.id,
@@ -202,7 +163,7 @@ class TimesheetApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
         return Response(serializer.data)
 
 
-class TimesheetRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
+class TimesheetRejectView(AuditLogMixin, EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Reject timesheet (manager only).
     """
@@ -223,23 +184,14 @@ class TimesheetRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
         try:
             timesheet = Timesheet.objects.get(id=id, org=manager.org)
         except Timesheet.DoesNotExist:
-            return Response(
-                {'error': 'Timesheet not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Timesheet not found')
 
         if timesheet.status != Timesheet.Status.SUBMITTED:
-            return Response(
-                {'error': 'Only submitted timesheets can be rejected'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Only submitted timesheets can be rejected')
 
         # Check if manager is employee's manager
         if timesheet.employee.manager != manager:
-            return Response(
-                {'error': 'You are not authorized to reject this timesheet'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise PermissionDeniedError('You are not authorized to reject this timesheet')
 
         timesheet.status = Timesheet.Status.REJECTED
         timesheet.rejection_reason = serializer.validated_data['rejection_reason']
@@ -247,9 +199,7 @@ class TimesheetRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
         timesheet.save(update_fields=['status', 'rejection_reason', 'locked_at'])
 
         # Create audit log
-        log_action(
-            org=timesheet.org,
-            actor=manager,
+        self.log_audit(
             action='TIMESHEET_REJECTED',
             entity_type='Timesheet',
             entity_id=timesheet.id,
@@ -276,14 +226,9 @@ class TimesheetBulkApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
 
         week_start = None
         if week_start_str:
-            try:
-                from datetime import datetime
-                week_start = datetime.strptime(week_start_str, '%Y-%m-%d').date()
-            except ValueError:
-                return Response(
-                    {'error': 'Invalid date format. Use YYYY-MM-DD'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            week_start = parse_date_param(week_start_str)
+            if week_start is None:
+                raise ValidationError('Invalid date format. Use YYYY-MM-DD')
 
         approved_ids = bulk_approve_clean(manager, week_start)
 

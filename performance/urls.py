@@ -7,6 +7,7 @@ All endpoints are prefixed with /api/performance/
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
+    AppraisalDevelopmentPlanListView,
     RatingScaleViewSet,
     RatingScaleOptionViewSet,
     PerformanceTemplateViewSet,
@@ -18,6 +19,8 @@ from .views import (
     AppraisalReviewerAssignmentViewSet,
     AppraisalResponseViewSet,
     DevelopmentPlanViewSet,
+    HRPerformanceDashboardView,
+    ManagerPerformanceDashboardView,
 )
 
 # Create router for ViewSets
@@ -46,5 +49,16 @@ router.register(r'development-plans', DevelopmentPlanViewSet, basename='developm
 
 # URL patterns
 urlpatterns = [
+    path('dashboard/hr/', HRPerformanceDashboardView.as_view(), name='performance_dashboard_hr'),
+    path(
+        'dashboard/managers/',
+        ManagerPerformanceDashboardView.as_view(),
+        name='performance_dashboard_managers',
+    ),
+    path(
+        'appraisals/<uuid:appraisal_id>/development-plans/',
+        AppraisalDevelopmentPlanListView.as_view(),
+        name='performance_appraisal_development_plans',
+    ),
     path('', include(router.urls)),
 ]

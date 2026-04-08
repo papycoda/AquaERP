@@ -1,462 +1,1026 @@
-"""
-API Views for Performance Appraisal Module.
+"""API views for the performance appraisal module."""
 
-Provides DRF ViewSets for all performance-related models with proper permissions
-and OpenAPI documentation via drf-spectacular.
-"""
+from __future__ import annotations
+
+from django.db.models import Count, Q
 from django.utils import timezone
-from rest_framework import viewsets, status
-from rest_framework.decorators import action
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from .models import (
-    RatingScale, RatingScaleOption,
-    PerformanceTemplate, PerformanceTemplateSection, PerformanceTemplateItem, PerformanceTemplateScope,
-    PerformanceCycle,
-    AppraisalRecord, AppraisalReviewerAssignment, AppraisalResponse,
-    AppraisalSignoff, AppraisalSectionScore, DevelopmentPlan,
-)
-from .serializers import (
-    RatingScaleSerializer, RatingScaleOptionSerializer,
-    PerformanceTemplateSerializer, PerformanceTemplateSectionSerializer, PerformanceTemplateItemSerializer,
-    PerformanceTemplateScopeSerializer, PerformanceCycleSerializer,
-    AppraisalRecordSerializer, ReviewerAssignmentSerializer, AppraisalResponseSerializer,
-    AppraisalSignoffSerializer, AppraisalSectionScoreSerializer, DevelopmentPlanSerializer,
-)
-from core.permissions import IsManagerOrAdmin, IsOrgAdmin
-from .services.workflow import AppraisalWorkflow, InvalidTransitionError
+from rest_framework import generics, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
 from audit.services import log_action
+from core.models import EmployeeProfile
+from core.permissions import IsManagerOrAdmin, get_request_employee
+from performance.models import (
+    AppraisalRecord,
+    AppraisalResponse,
+    AppraisalReviewerAssignment,
+    AppraisalSignoff,
+    DevelopmentPlan,
+    PerformanceCycle,
+    PerformanceTemplate,
+    PerformanceTemplateItem,
+    PerformanceTemplateScope,
+    PerformanceTemplateSection,
+    RatingScale,
+    RatingScaleOption,
+)
+from performance.serializers import (
+    AppraisalActionSerializer,
+    AppraisalDetailSerializer,
+    AppraisalRecordSerializer,
+    AppraisalRecordSummarySerializer,
+    AppraisalResponseSerializer,
+    DevelopmentPlanSerializer,
+    PerformanceCycleSerializer,
+    PerformanceTemplateItemSerializer,
+    PerformanceTemplateScopeSerializer,
+    PerformanceTemplateSectionSerializer,
+    PerformanceTemplateSerializer,
+    RatingScaleOptionSerializer,
+    RatingScaleSerializer,
+    ReviewerAssignmentSerializer,
+)
+from performance.services.access import (
+    OFFICIAL_REVIEWER_ROLES,
+    build_actor_context,
+    can_view_appraisal,
+    filter_appraisals_for_actor,
+    get_current_assignment,
+)
+from performance.services.scoring import ScoringEngine
+from performance.services.workflow import (
+    AppraisalWorkflow,
+    InvalidTransitionError,
+    PermissionDeniedError,
+)
+
+
+def _actor_from_request(request) -> EmployeeProfile:
+    actor = get_request_employee(request)
+    if actor is None:
+        raise PermissionDenied('Employee profile not found')
+    return actor
+
+
+def _build_template_snapshot(template: PerformanceTemplate) -> dict:
+    return PerformanceTemplateSerializer(template).data
+
+
+def _set_assignment_in_progress(assignment: AppraisalReviewerAssignment) -> None:
+    if assignment.status == AppraisalReviewerAssignment.Status.PENDING:
+        assignment.status = AppraisalReviewerAssignment.Status.IN_PROGRESS
+        assignment.save(update_fields=['status'])
+
+
+def _mark_assignment_submitted(assignment: AppraisalReviewerAssignment) -> None:
+    assignment.status = AppraisalReviewerAssignment.Status.SUBMITTED
+    assignment.submitted_at = timezone.now()
+    assignment.save(update_fields=['status', 'submitted_at'])
+
+
+def _resolve_template_item(
+    appraisal: AppraisalRecord,
+    payload: dict,
+) -> PerformanceTemplateItem:
+    template_item_id = payload.get('template_item')
+    template_item_key = payload.get('template_item_key')
+
+    queryset = PerformanceTemplateItem.objects.filter(
+        org=appraisal.org,
+        section__template=appraisal.template,
+    )
+
+    if template_item_id:
+        return queryset.get(id=template_item_id)
+
+    return queryset.get(key=template_item_key)
+
+
+def _resolve_template_items(
+    appraisal: AppraisalRecord,
+    response_payloads: list[dict],
+) -> dict[tuple[str, str], PerformanceTemplateItem]:
+    template_item_ids = {
+        str(payload['template_item'])
+        for payload in response_payloads
+        if payload.get('template_item')
+    }
+    template_item_keys = {
+        payload['template_item_key']
+        for payload in response_payloads
+        if payload.get('template_item_key')
+    }
+
+    if not template_item_ids and not template_item_keys:
+        return {}
+
+    queryset = PerformanceTemplateItem.objects.filter(
+        org=appraisal.org,
+        section__template=appraisal.template,
+    )
+    filters = Q()
+    if template_item_ids:
+        filters |= Q(id__in=template_item_ids)
+    if template_item_keys:
+        filters |= Q(key__in=template_item_keys)
+
+    item_map: dict[tuple[str, str], PerformanceTemplateItem] = {}
+    for item in queryset.filter(filters):
+        item_map[(str(item.id), item.key)] = item
+        item_map[(str(item.id), '')] = item
+        item_map[('', item.key)] = item
+    return item_map
+
+
+def _template_item_from_map(
+    item_map: dict[tuple[str, str], PerformanceTemplateItem],
+    payload: dict,
+) -> PerformanceTemplateItem | None:
+    return item_map.get(
+        (str(payload.get('template_item') or ''), payload.get('template_item_key') or '')
+    )
+
+
+def _upsert_responses(
+    appraisal: AppraisalRecord,
+    assignment: AppraisalReviewerAssignment,
+    actor: EmployeeProfile,
+    response_payloads: list[dict],
+    submit: bool,
+) -> None:
+    template_item_map = _resolve_template_items(appraisal, response_payloads)
+    resolved_items: list[PerformanceTemplateItem] = []
+
+    for payload in response_payloads:
+        template_item = _template_item_from_map(template_item_map, payload)
+        if template_item is None:
+            template_item = _resolve_template_item(appraisal, payload)
+        resolved_items.append(template_item)
+
+    existing_responses = {
+        response.template_item_id: response
+        for response in AppraisalResponse.objects.filter(
+            org=appraisal.org,
+            appraisal=appraisal,
+            reviewer_assignment=assignment,
+            template_item_id__in=[item.id for item in resolved_items],
+        )
+    }
+    responses_to_create: list[AppraisalResponse] = []
+    responses_to_update: list[AppraisalResponse] = []
+
+    for payload, template_item in zip(response_payloads, resolved_items):
+        response = existing_responses.get(template_item.id)
+        if response is None:
+            responses_to_create.append(
+                AppraisalResponse(
+                    org=appraisal.org,
+                    appraisal=appraisal,
+                    reviewer_assignment=assignment,
+                    template_item=template_item,
+                    actor=actor,
+                    numeric_value=payload.get('numeric_value'),
+                    text_value=payload.get('text_value') or '',
+                    json_value=payload.get('json_value') or {},
+                    is_submitted=submit,
+                )
+            )
+            continue
+
+        response.actor = actor
+        response.numeric_value = payload.get('numeric_value')
+        response.text_value = payload.get('text_value') or ''
+        response.json_value = payload.get('json_value') or {}
+        response.is_submitted = submit
+        responses_to_update.append(response)
+
+    if responses_to_create:
+        AppraisalResponse.objects.bulk_create(responses_to_create)
+    if responses_to_update:
+        updated_at = timezone.now()
+        for response in responses_to_update:
+            response.updated_at = updated_at
+        AppraisalResponse.objects.bulk_update(
+            responses_to_update,
+            ['actor', 'numeric_value', 'text_value', 'json_value', 'is_submitted', 'updated_at'],
+        )
+
+    if submit:
+        AppraisalResponse.objects.filter(
+            org=appraisal.org,
+            appraisal=appraisal,
+            reviewer_assignment=assignment,
+        ).update(is_submitted=True)
+
+
+def _serialize_status_counts(queryset) -> list[dict[str, object]]:
+    return [
+        {'status': row['status'], 'count': row['count']}
+        for row in queryset.values('status').annotate(count=Count('id', distinct=True)).order_by('status')
+    ]
+
+
+def _create_or_update_signoff(
+    appraisal: AppraisalRecord,
+    actor: EmployeeProfile,
+    signoff_role: str,
+    action_value: str,
+    comment: str = '',
+    reviewer_assignment: AppraisalReviewerAssignment | None = None,
+) -> None:
+    AppraisalSignoff.objects.update_or_create(
+        org=appraisal.org,
+        appraisal=appraisal,
+        signoff_role=signoff_role,
+        defaults={
+            'reviewer_assignment': reviewer_assignment,
+            'actor': actor,
+            'action': action_value,
+            'comment': comment,
+        },
+    )
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List rating scales', description='Retrieve all rating scales for the organization'),
-    retrieve=extend_schema(summary='Get rating scale', description='Retrieve a specific rating scale'),
-    create=extend_schema(summary='Create rating scale', description='Create a new rating scale'),
-    update=extend_schema(summary='Update rating scale', description='Update an existing rating scale'),
-    destroy=extend_schema(summary='Delete rating scale', description='Delete a rating scale'),
+    list=extend_schema(summary='List rating scales'),
+    retrieve=extend_schema(summary='Get rating scale'),
+    create=extend_schema(summary='Create rating scale'),
+    update=extend_schema(summary='Update rating scale'),
+    destroy=extend_schema(summary='Delete rating scale'),
 )
 @extend_schema(tags=['Performance - Rating Scales'])
 class RatingScaleViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing rating scales used in performance reviews.
-    Rating scales define the scoring options (e.g., 1-5 scale, Exceeds/Meets/Below).
-    """
     queryset = RatingScale.objects.all()
     serializer_class = RatingScaleSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """Filter rating scales by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List rating scale options', description='Retrieve all options for a rating scale'),
-    retrieve=extend_schema(summary='Get rating scale option', description='Retrieve a specific rating scale option'),
-    create=extend_schema(summary='Create rating scale option', description='Create a new rating scale option'),
-    update=extend_schema(summary='Update rating scale option', description='Update an existing rating scale option'),
-    destroy=extend_schema(summary='Delete rating scale option', description='Delete a rating scale option'),
+    list=extend_schema(summary='List rating scale options'),
+    retrieve=extend_schema(summary='Get rating scale option'),
+    create=extend_schema(summary='Create rating scale option'),
+    update=extend_schema(summary='Update rating scale option'),
+    destroy=extend_schema(summary='Delete rating scale option'),
 )
 @extend_schema(tags=['Performance - Rating Scales'])
 class RatingScaleOptionViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing rating scale options (the discrete labels/values).
-    """
     queryset = RatingScaleOption.objects.all()
     serializer_class = RatingScaleOptionSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """Filter options by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List performance templates', description='Retrieve all performance templates'),
-    retrieve=extend_schema(summary='Get performance template', description='Retrieve a specific performance template'),
-    create=extend_schema(summary='Create performance template', description='Create a new performance template'),
-    update=extend_schema(summary='Update performance template', description='Update an existing performance template'),
-    destroy=extend_schema(summary='Delete performance template', description='Delete a performance template'),
+    list=extend_schema(summary='List performance templates'),
+    retrieve=extend_schema(summary='Get performance template'),
+    create=extend_schema(summary='Create performance template'),
+    update=extend_schema(summary='Update performance template'),
+    destroy=extend_schema(summary='Delete performance template'),
 )
 @extend_schema(tags=['Performance - Templates'])
 class PerformanceTemplateViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing performance review templates.
-    Templates define the structure and content of performance reviews.
-    """
     queryset = PerformanceTemplate.objects.select_related('activated_by__user').prefetch_related(
-        'sections__items__rating_scale'
-    ).all()
+        'sections__items__rating_scale__options',
+        'scopes__department',
+    )
     serializer_class = PerformanceTemplateSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter templates by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
-    @extend_schema(
-        summary='Activate template',
-        description='Activate a template version for use in performance cycles',
-        responses={200: dict, 400: dict},
-    )
+    @extend_schema(summary='Activate template', responses={200: dict, 400: dict})
     @action(detail=True, methods=['post'])
     def activate(self, request, pk=None):
-        """
-        Activate a template version.
-        Only DRAFT templates can be activated.
-        """
         template = self.get_object()
-        employee = request.user.employee_profile
+        actor = _actor_from_request(request)
 
-        # Validate template can be activated
         if template.status != template.Status.DRAFT:
             return Response(
                 {'error': 'Only DRAFT templates can be activated'},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         from_status = template.status
         template.status = template.Status.ACTIVE
         template.activated_at = timezone.now()
-        template.activated_by = employee
+        template.activated_by = actor
         template.save()
 
-        # Audit log
         log_action(
             org=template.org,
-            actor=employee,
+            actor=actor,
             action='template_activate',
             entity_type='PerformanceTemplate',
             entity_id=str(template.id),
             before={'status': from_status},
-            after={'status': template.Status.ACTIVE, 'activated_at': template.activated_at.isoformat()},
+            after={'status': template.Status.ACTIVE},
         )
 
         return Response(
             {'status': 'activated', 'activated_at': template.activated_at.isoformat()},
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List template sections', description='Retrieve all sections for templates'),
-    retrieve=extend_schema(summary='Get template section', description='Retrieve a specific template section'),
-    create=extend_schema(summary='Create template section', description='Create a new template section'),
-    update=extend_schema(summary='Update template section', description='Update an existing template section'),
-    destroy=extend_schema(summary='Delete template section', description='Delete a template section'),
+    list=extend_schema(summary='List template sections'),
+    retrieve=extend_schema(summary='Get template section'),
+    create=extend_schema(summary='Create template section'),
+    update=extend_schema(summary='Update template section'),
+    destroy=extend_schema(summary='Delete template section'),
 )
 @extend_schema(tags=['Performance - Templates'])
 class PerformanceTemplateSectionViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing template sections.
-    Sections organize items within a template.
-    """
-    queryset = PerformanceTemplateSection.objects.prefetch_related('items').all()
+    queryset = PerformanceTemplateSection.objects.prefetch_related('items__rating_scale__options')
     serializer_class = PerformanceTemplateSectionSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter sections by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List template items', description='Retrieve all items for template sections'),
-    retrieve=extend_schema(summary='Get template item', description='Retrieve a specific template item'),
-    create=extend_schema(summary='Create template item', description='Create a new template item'),
-    update=extend_schema(summary='Update template item', description='Update an existing template item'),
-    destroy=extend_schema(summary='Delete template item', description='Delete a template item'),
+    list=extend_schema(summary='List template items'),
+    retrieve=extend_schema(summary='Get template item'),
+    create=extend_schema(summary='Create template item'),
+    update=extend_schema(summary='Update template item'),
+    destroy=extend_schema(summary='Delete template item'),
 )
 @extend_schema(tags=['Performance - Templates'])
 class PerformanceTemplateItemViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing template items.
-    Items are individual questions within sections.
-    """
-    queryset = PerformanceTemplateItem.objects.select_related('rating_scale').all()
+    queryset = PerformanceTemplateItem.objects.select_related('rating_scale')
     serializer_class = PerformanceTemplateItemSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter items by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List template scopes', description='Retrieve all template scopes'),
-    retrieve=extend_schema(summary='Get template scope', description='Retrieve a specific template scope'),
-    create=extend_schema(summary='Create template scope', description='Create a new template scope'),
-    update=extend_schema(summary='Update template scope', description='Update an existing template scope'),
-    destroy=extend_schema(summary='Delete template scope', description='Delete a template scope'),
+    list=extend_schema(summary='List template scopes'),
+    retrieve=extend_schema(summary='Get template scope'),
+    create=extend_schema(summary='Create template scope'),
+    update=extend_schema(summary='Update template scope'),
+    destroy=extend_schema(summary='Delete template scope'),
 )
 @extend_schema(tags=['Performance - Templates'])
 class PerformanceTemplateScopeViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing template scopes.
-    Scopes define where templates apply (e.g., specific departments).
-    """
-    queryset = PerformanceTemplateScope.objects.select_related('department').all()
+    queryset = PerformanceTemplateScope.objects.select_related('department', 'template')
     serializer_class = PerformanceTemplateScopeSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter scopes by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List performance cycles', description='Retrieve all performance cycles'),
-    retrieve=extend_schema(summary='Get performance cycle', description='Retrieve a specific performance cycle'),
-    create=extend_schema(summary='Create performance cycle', description='Create a new performance cycle'),
-    update=extend_schema(summary='Update performance cycle', description='Update an existing performance cycle'),
-    destroy=extend_schema(summary='Delete performance cycle', description='Delete a performance cycle'),
+    list=extend_schema(summary='List performance cycles'),
+    retrieve=extend_schema(summary='Get performance cycle'),
+    create=extend_schema(summary='Create performance cycle'),
+    update=extend_schema(summary='Update performance cycle'),
+    destroy=extend_schema(summary='Delete performance cycle'),
 )
 @extend_schema(tags=['Performance - Cycles'])
 class PerformanceCycleViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing performance review cycles.
-    Cycles define the timing and process for performance reviews.
-    """
-    queryset = PerformanceCycle.objects.select_related('default_template').all()
+    queryset = PerformanceCycle.objects.select_related('default_template')
     serializer_class = PerformanceCycleSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter cycles by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List appraisals', description='Retrieve performance appraisal records'),
-    retrieve=extend_schema(summary='Get appraisal', description='Retrieve a specific appraisal record'),
-    create=extend_schema(summary='Create appraisal', description='Create a new appraisal record'),
-    update=extend_schema(summary='Update appraisal', description='Update an existing appraisal record'),
-    destroy=extend_schema(summary='Delete appraisal', description='Delete an appraisal record'),
+    list=extend_schema(summary='List appraisals'),
+    retrieve=extend_schema(summary='Get appraisal detail'),
+    create=extend_schema(summary='Create appraisal record'),
+    update=extend_schema(summary='Update appraisal record'),
+    destroy=extend_schema(summary='Delete appraisal record'),
 )
 @extend_schema(tags=['Performance - Appraisals'])
 class AppraisalRecordViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing performance appraisal records.
-    Appraisals represent individual employee reviews within a cycle.
-    """
     queryset = AppraisalRecord.objects.select_related(
-        'employee__user', 'cycle', 'template'
-    ).prefetch_related('reviewer_assignments__reviewer__user', 'responses').all()
+        'employee__user',
+        'cycle',
+        'template',
+        'employee_department_snapshot',
+    )
     serializer_class = AppraisalRecordSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_permissions(self):
+        if self.action in {'create', 'update', 'partial_update', 'destroy'}:
+            return [IsManagerOrAdmin()]
+        return [permission() for permission in self.permission_classes]
+
+    def get_serializer_class(self):
+        if self.action == 'retrieve':
+            return AppraisalDetailSerializer
+        return AppraisalRecordSerializer
+
+    def _base_queryset(self):
+        return AppraisalRecord.objects.select_related(
+            'employee__user',
+            'cycle',
+            'template',
+            'employee_department_snapshot',
+        )
+
+    def _detail_queryset(self):
+        return self._base_queryset().prefetch_related(
+            'reviewer_assignments__reviewer__user',
+            'responses__reviewer_assignment',
+            'responses__template_item',
+            'section_scores__template_section',
+            'signoffs__actor__user',
+            'development_plans__owner__user',
+        )
+
+    def _action_queryset(self):
+        return self._base_queryset().prefetch_related('reviewer_assignments')
+
     def get_queryset(self):
-        """
-        Filter appraisals based on user role.
-        - Employees see their own appraisals
-        - Managers see their team's appraisals
-        - Admins see all appraisals for their org
-        """
-        employee = self.request.user.employee_profile
-        queryset = super().get_queryset().filter(org=employee.org)
+        actor = _actor_from_request(self.request)
+        if self.action == 'retrieve':
+            queryset = self._detail_queryset()
+        elif self.action in {
+            'save_draft',
+            'save_draft_legacy',
+            'submit_self',
+            'submit',
+            'submit_primary',
+            'publish',
+            'acknowledge',
+        }:
+            queryset = self._action_queryset()
+        else:
+            queryset = self._base_queryset().prefetch_related('reviewer_assignments__reviewer__user')
+        queryset = filter_appraisals_for_actor(
+            queryset,
+            actor,
+            scope=self.request.query_params.get('scope'),
+        )
 
-        # Employees only see their own appraisals
-        if employee.role == employee.Role.EMPLOYEE:
-            return queryset.filter(employee=employee)
+        cycle_id = self.request.query_params.get('cycle_id')
+        if cycle_id:
+            queryset = queryset.filter(cycle_id=cycle_id)
 
-        # Managers see their team's appraisals
-        if employee.role == employee.Role.MANAGER:
-            return queryset.filter(employee__manager=employee)
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            queryset = queryset.filter(status=status_param)
 
-        # Admins see all appraisals
-        return queryset
+        reviewer_role = self.request.query_params.get('reviewer_role')
+        if reviewer_role:
+            queryset = queryset.filter(reviewer_assignments__reviewer_role=reviewer_role)
 
-    @extend_schema(
-        summary='Save draft responses',
-        description='Save draft responses for an appraisal without submitting',
-        request=AppraisalResponseSerializer,
-        responses={200: dict},
-    )
-    @action(detail=True, methods=['post'])
-    def save_draft(self, request, pk=None):
-        """
-        Save draft responses for an appraisal.
-        Allows users to save progress without submitting.
-
-        V1: Basic implementation that validates access and logs the action.
-        Full response processing (creating/updating AppraisalResponse records)
-        will be implemented in V2 once the response data model is finalized.
-        """
-        appraisal = self.get_object()
-        employee = request.user.employee_profile
-
-        # Verify user has access to this appraisal
-        is_employee = appraisal.employee == employee
-        is_reviewer = appraisal.reviewer_assignments.filter(reviewer=employee).exists()
-
-        if not (is_employee or is_reviewer):
-            return Response(
-                {'error': 'You do not have permission to save responses for this appraisal'},
-                status=status.HTTP_403_FORBIDDEN
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(employee__user__first_name__icontains=search)
+                | Q(employee__user__last_name__icontains=search)
+                | Q(cycle__name__icontains=search)
+                | Q(cycle__period_label__icontains=search)
+                | Q(template__name__icontains=search)
             )
 
-        # V1: Log the draft save action for audit trail
-        # Full response processing will be added in V2
+        return queryset.distinct().order_by('-updated_at')
+
+    def perform_create(self, serializer):
+        actor = _actor_from_request(self.request)
+        employee = serializer.validated_data['employee']
+        cycle = serializer.validated_data['cycle']
+        template = serializer.validated_data['template']
+        manager_snapshot = employee.manager
+
+        if any(item.org_id != actor.org_id for item in [employee, cycle, template]):
+            raise PermissionDenied('Cross-tenant appraisal creation is not allowed')
+
+        appraisal = serializer.save(
+            org=actor.org,
+            employee_department_snapshot=employee.department,
+            employee_manager_snapshot=manager_snapshot,
+            template_version=template.version,
+            template_snapshot=_build_template_snapshot(template),
+        )
+
+        AppraisalReviewerAssignment.objects.get_or_create(
+            org=actor.org,
+            appraisal=appraisal,
+            reviewer=employee,
+            defaults={
+                'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.SELF,
+                'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
+                'score_weight': 1,
+                'due_date': cycle.self_review_deadline,
+            },
+        )
+
+        if manager_snapshot and manager_snapshot.id != employee.id:
+            AppraisalReviewerAssignment.objects.get_or_create(
+                org=actor.org,
+                appraisal=appraisal,
+                reviewer=manager_snapshot,
+                defaults={
+                    'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
+                    'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
+                    'score_weight': 1,
+                    'due_date': cycle.reviewer_deadline,
+                },
+            )
+
+    def _get_action_payload(self, request) -> dict:
+        serializer = AppraisalActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+    def _get_action_assignment(
+        self,
+        appraisal: AppraisalRecord,
+        actor: EmployeeProfile,
+    ) -> tuple[dict[str, object], AppraisalReviewerAssignment | None]:
+        actor_context = build_actor_context(appraisal, actor)
+        return actor_context, get_current_assignment(appraisal, actor)
+
+    def _assert_action_allowed(
+        self,
+        actor_context: dict[str, object],
+        action_flag: str,
+    ) -> Response | None:
+        if not actor_context.get('can_view'):
+            return Response(
+                {'error': 'You do not have access to this appraisal'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not actor_context.get(action_flag):
+            return Response(
+                {'error': 'You are not allowed to perform this action on this appraisal'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        return None
+
+    def _save_draft_impl(self, request, pk=None):
+        appraisal = self.get_object()
+        actor = _actor_from_request(request)
+        payload = self._get_action_payload(request)
+        actor_context, assignment = self._get_action_assignment(appraisal, actor)
+
+        denied = self._assert_action_allowed(actor_context, 'can_save_draft')
+        if denied:
+            return denied
+        if assignment is None:
+            return Response({'error': 'No editable assignment found'}, status=status.HTTP_400_BAD_REQUEST)
+
+        _upsert_responses(
+            appraisal,
+            assignment,
+            actor,
+            payload.get('responses', []),
+            submit=False,
+        )
+        _set_assignment_in_progress(assignment)
+
+        if appraisal.employee_id == actor.id and appraisal.status == AppraisalRecord.Status.ASSIGNED:
+            appraisal.status = AppraisalRecord.Status.SELF_REVIEW
+            appraisal.save(update_fields=['status'])
+
         log_action(
             org=appraisal.org,
-            actor=employee,
+            actor=actor,
             action='appraisal_save_draft',
             entity_type='AppraisalRecord',
             entity_id=str(appraisal.id),
-            before={'status': appraisal.status},
-            after={
-                'status': appraisal.status,
-                'actor_type': 'employee' if is_employee else 'reviewer',
-            },
+            after={'assignment_id': str(assignment.id)},
         )
-
-        # V1 TODO: Process request.data and create/update AppraisalResponse records
-        # Expected payload format:
-        # {
-        #   "responses": [
-        #     {"item_id": uuid, "rating_value": 3, "comment": "..."},
-        #     ...
-        #   ],
-        #   "section_scores": [
-        #     {"section_id": uuid, "score": 4.2},
-        #     ...
-        #   ]
-        # }
-        # For V1, we acknowledge the save without processing responses
 
         return Response(
-            {
-                'status': 'draft_saved',
-                'appraisal_id': str(appraisal.id),
-                'message': 'Draft acknowledged. Full response processing coming in V2.'
-            },
-            status=status.HTTP_200_OK
+            {'status': 'draft_saved', 'message': 'Draft saved'},
+            status=status.HTTP_200_OK,
         )
 
-    @extend_schema(
-        summary='Submit appraisal',
-        description='Submit an appraisal for review with workflow validation',
-        responses={200: dict, 400: dict, 403: dict},
-    )
-    @action(detail=True, methods=['post'])
-    def submit(self, request, pk=None):
-        """
-        Submit an appraisal for review.
-        Uses AppraisalWorkflow for status transition validation and audit logging.
-        """
+    @extend_schema(summary='Save appraisal draft', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='save-draft')
+    def save_draft(self, request, pk=None):
+        return self._save_draft_impl(request, pk)
+
+    @extend_schema(summary='Save appraisal draft (legacy)', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='save_draft')
+    def save_draft_legacy(self, request, pk=None):
+        return self._save_draft_impl(request, pk)
+
+    def _submit_self_impl(self, request, pk=None):
         appraisal = self.get_object()
-        employee = request.user.employee_profile
+        actor = _actor_from_request(request)
+        payload = self._get_action_payload(request)
+        actor_context, assignment = self._get_action_assignment(appraisal, actor)
 
-        # Verify user owns this appraisal
-        if appraisal.employee != employee:
-            return Response(
-                {'error': 'You can only submit your own appraisal'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        denied = self._assert_action_allowed(actor_context, 'can_submit_self')
+        if denied:
+            return denied
+        if assignment is None:
+            return Response({'error': 'No self-assessment assignment found'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Use workflow service for validated transition
+        _upsert_responses(
+            appraisal,
+            assignment,
+            actor,
+            payload.get('responses', []),
+            submit=True,
+        )
+        _mark_assignment_submitted(assignment)
+
         try:
             AppraisalWorkflow.transition(
                 appraisal=appraisal,
                 to_status=AppraisalRecord.Status.UNDER_REVIEW,
-                actor=employee,
-                comment='Employee submitted appraisal for review',
+                actor=actor,
+                comment='Employee submitted self-review',
             )
-        except InvalidTransitionError as e:
-            return Response(
-                {'error': f'Cannot submit appraisal: {str(e)}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        except (InvalidTransitionError, PermissionDeniedError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(
-            {'status': 'submitted', 'appraisal_id': str(appraisal.id)},
-            status=status.HTTP_200_OK
+            {'status': 'submitted', 'message': 'Self review submitted'},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(summary='Submit self review', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='submit-self')
+    def submit_self(self, request, pk=None):
+        return self._submit_self_impl(request, pk)
+
+    @extend_schema(summary='Submit self review (legacy)', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='submit')
+    def submit(self, request, pk=None):
+        return self._submit_self_impl(request, pk)
+
+    @extend_schema(summary='Submit primary reviewer appraisal', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='submit-primary')
+    def submit_primary(self, request, pk=None):
+        appraisal = self.get_object()
+        actor = _actor_from_request(request)
+        payload = self._get_action_payload(request)
+        actor_context, assignment = self._get_action_assignment(appraisal, actor)
+
+        denied = self._assert_action_allowed(actor_context, 'can_submit_review')
+        if denied:
+            return denied
+        if assignment is None:
+            return Response({'error': 'No review assignment found'}, status=status.HTTP_400_BAD_REQUEST)
+        if assignment.reviewer_role != AppraisalReviewerAssignment.ReviewerRole.PRIMARY:
+            return Response(
+                {'error': 'Only the primary reviewer can submit the official appraisal review'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        _upsert_responses(
+            appraisal,
+            assignment,
+            actor,
+            payload.get('responses', []),
+            submit=True,
+        )
+        _mark_assignment_submitted(assignment)
+        ScoringEngine.calculate_official_score(appraisal)
+
+        try:
+            AppraisalWorkflow.transition(
+                appraisal=appraisal,
+                to_status=AppraisalRecord.Status.READY,
+                actor=actor,
+                comment='Primary reviewer submitted official review',
+            )
+        except (InvalidTransitionError, PermissionDeniedError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {'status': 'submitted', 'message': 'Manager review submitted'},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(summary='Publish appraisal', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='publish')
+    def publish(self, request, pk=None):
+        appraisal = self.get_object()
+        actor = _actor_from_request(request)
+        payload = self._get_action_payload(request)
+        actor_context, assignment = self._get_action_assignment(appraisal, actor)
+
+        denied = self._assert_action_allowed(actor_context, 'can_publish')
+        if denied:
+            return denied
+
+        try:
+            AppraisalWorkflow.transition(
+                appraisal=appraisal,
+                to_status=AppraisalRecord.Status.PUBLISHED,
+                actor=actor,
+                comment=payload.get('note') or 'Appraisal published',
+            )
+        except (InvalidTransitionError, PermissionDeniedError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        appraisal.published_at = timezone.now()
+        appraisal.save(update_fields=['published_at'])
+        _create_or_update_signoff(
+            appraisal=appraisal,
+            actor=actor,
+            signoff_role=AppraisalSignoff.SignoffRole.HR,
+            action_value=AppraisalSignoff.Action.APPROVE,
+            comment=payload.get('note') or '',
+            reviewer_assignment=assignment,
+        )
+
+        return Response(
+            {'status': 'published', 'message': 'Appraisal published'},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(summary='Acknowledge appraisal', request=AppraisalActionSerializer)
+    @action(detail=True, methods=['post'], url_path='acknowledge')
+    def acknowledge(self, request, pk=None):
+        appraisal = self.get_object()
+        actor = _actor_from_request(request)
+        payload = self._get_action_payload(request)
+        actor_context, _assignment = self._get_action_assignment(appraisal, actor)
+
+        denied = self._assert_action_allowed(actor_context, 'can_acknowledge')
+        if denied:
+            return denied
+
+        try:
+            AppraisalWorkflow.transition(
+                appraisal=appraisal,
+                to_status=AppraisalRecord.Status.ACKNOWLEDGED,
+                actor=actor,
+                comment=payload.get('comment') or 'Appraisal acknowledged',
+            )
+        except (InvalidTransitionError, PermissionDeniedError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        appraisal.acknowledged_at = timezone.now()
+        appraisal.save(update_fields=['acknowledged_at'])
+        _create_or_update_signoff(
+            appraisal=appraisal,
+            actor=actor,
+            signoff_role=AppraisalSignoff.SignoffRole.EMPLOYEE,
+            action_value=AppraisalSignoff.Action.ACKNOWLEDGE,
+            comment=payload.get('comment') or '',
+        )
+
+        return Response(
+            {'status': 'acknowledged', 'message': 'Appraisal acknowledged'},
+            status=status.HTTP_200_OK,
         )
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List reviewer assignments', description='Retrieve reviewer assignments'),
-    retrieve=extend_schema(summary='Get reviewer assignment', description='Retrieve a specific reviewer assignment'),
-    create=extend_schema(summary='Create reviewer assignment', description='Create a new reviewer assignment'),
-    update=extend_schema(summary='Update reviewer assignment', description='Update an existing reviewer assignment'),
-    destroy=extend_schema(summary='Delete reviewer assignment', description='Delete a reviewer assignment'),
+    list=extend_schema(summary='List reviewer assignments'),
+    retrieve=extend_schema(summary='Get reviewer assignment'),
+    create=extend_schema(summary='Create reviewer assignment'),
+    update=extend_schema(summary='Update reviewer assignment'),
+    destroy=extend_schema(summary='Delete reviewer assignment'),
 )
 @extend_schema(tags=['Performance - Appraisals'])
 class AppraisalReviewerAssignmentViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing reviewer assignments.
-    Reviewers are assigned to provide feedback on appraisals.
-    """
-    queryset = AppraisalReviewerAssignment.objects.select_related('reviewer__user', 'appraisal').all()
+    queryset = AppraisalReviewerAssignment.objects.select_related('reviewer__user', 'appraisal')
     serializer_class = ReviewerAssignmentSerializer
     permission_classes = [IsManagerOrAdmin]
 
     def get_queryset(self):
-        """Filter assignments by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List appraisal responses', description='Retrieve appraisal responses'),
-    retrieve=extend_schema(summary='Get appraisal response', description='Retrieve a specific appraisal response'),
-    create=extend_schema(summary='Create appraisal response', description='Create a new appraisal response'),
-    update=extend_schema(summary='Update appraisal response', description='Update an existing appraisal response'),
-    destroy=extend_schema(summary='Delete appraisal response', description='Delete an appraisal response'),
+    list=extend_schema(summary='List appraisal responses'),
+    retrieve=extend_schema(summary='Get appraisal response'),
+    create=extend_schema(summary='Create appraisal response'),
+    update=extend_schema(summary='Update appraisal response'),
+    destroy=extend_schema(summary='Delete appraisal response'),
 )
 @extend_schema(tags=['Performance - Appraisals'])
 class AppraisalResponseViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing appraisal responses.
-    Responses contain the actual feedback data.
-    """
     queryset = AppraisalResponse.objects.select_related(
-        'template_item', 'reviewer_assignment__reviewer__user', 'actor__user'
-    ).all()
+        'template_item',
+        'reviewer_assignment__reviewer__user',
+        'actor__user',
+    )
     serializer_class = AppraisalResponseSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """Filter responses by user's organization."""
-        return super().get_queryset().filter(org=self.request.user.employee_profile.org)
+        actor = _actor_from_request(self.request)
+        queryset = super().get_queryset().filter(org=actor.org)
+        if actor.role == EmployeeProfile.Role.ADMIN:
+            return queryset
+        return queryset.filter(
+            Q(appraisal__employee=actor)
+            | Q(appraisal__reviewer_assignments__reviewer=actor)
+        ).distinct()
 
 
 @extend_schema_view(
-    list=extend_schema(summary='List development plans', description='Retrieve development plans'),
-    retrieve=extend_schema(summary='Get development plan', description='Retrieve a specific development plan'),
-    create=extend_schema(summary='Create development plan', description='Create a new development plan'),
-    update=extend_schema(summary='Update development plan', description='Update an existing development plan'),
-    destroy=extend_schema(summary='Delete development plan', description='Delete a development plan'),
+    list=extend_schema(summary='List development plans'),
+    retrieve=extend_schema(summary='Get development plan'),
+    create=extend_schema(summary='Create development plan'),
+    update=extend_schema(summary='Update development plan'),
+    destroy=extend_schema(summary='Delete development plan'),
 )
 @extend_schema(tags=['Performance - Development Plans'])
 class DevelopmentPlanViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for managing development plans.
-    Development plans contain action items from performance reviews.
-    """
-    queryset = DevelopmentPlan.objects.select_related(
-        'appraisal', 'owner__user'
-    ).all()
+    queryset = DevelopmentPlan.objects.select_related('appraisal', 'owner__user')
     serializer_class = DevelopmentPlanSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """
-        Filter development plans based on user role.
-        - Employees see their own plans
-        - Managers see their team's plans
-        - Admins see all plans for their org
-        """
-        employee = self.request.user.employee_profile
-        queryset = super().get_queryset().filter(org=employee.org)
+        actor = _actor_from_request(self.request)
+        queryset = super().get_queryset().filter(org=actor.org)
+        reviewer_filter = Q(
+            appraisal__reviewer_assignments__reviewer=actor,
+            appraisal__reviewer_assignments__reviewer_role__in=OFFICIAL_REVIEWER_ROLES,
+        )
 
-        # Employees only see their own development plans
-        if employee.role == employee.Role.EMPLOYEE:
-            return queryset.filter(owner=employee)
+        if actor.role == actor.Role.ADMIN:
+            return queryset
 
-        # Managers see their team's development plans
-        if employee.role == employee.Role.MANAGER:
-            return queryset.filter(owner__manager=employee)
+        if actor.role == actor.Role.MANAGER:
+            return queryset.filter(Q(owner=actor) | reviewer_filter).distinct()
 
-        # Admins see all development plans
-        return queryset
+        return queryset.filter(owner=actor)
+
+
+@extend_schema(tags=['Performance - Development Plans'])
+class AppraisalDevelopmentPlanListView(generics.ListCreateAPIView):
+    serializer_class = DevelopmentPlanSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+
+    def _get_appraisal(self) -> AppraisalRecord:
+        actor = _actor_from_request(self.request)
+        appraisal = generics.get_object_or_404(
+            AppraisalRecord.objects.select_related('employee__user').prefetch_related(
+                'reviewer_assignments',
+            ),
+            id=self.kwargs['appraisal_id'],
+            org=actor.org,
+        )
+        if not can_view_appraisal(appraisal, actor):
+            raise PermissionDenied('You do not have access to this appraisal')
+        return appraisal
+
+    def get_queryset(self):
+        appraisal = self._get_appraisal()
+        return DevelopmentPlan.objects.filter(
+            org=appraisal.org,
+            appraisal=appraisal,
+        ).select_related('owner__user')
+
+    def perform_create(self, serializer):
+        actor = _actor_from_request(self.request)
+        appraisal = self._get_appraisal()
+        actor_context = build_actor_context(appraisal, actor)
+
+        if not (actor_context.get('is_subject') or actor_context.get('can_manage_workflow')):
+            raise PermissionDenied('You cannot create development plans for this appraisal')
+
+        serializer.save(org=actor.org, appraisal=appraisal)
+
+
+@extend_schema(tags=['Performance - Reporting'])
+class HRPerformanceDashboardView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        actor = _actor_from_request(request)
+        if actor.role != actor.Role.ADMIN:
+            return Response(
+                {'error': 'Only admins can access the HR dashboard'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        cycle_id = request.query_params.get('cycle_id')
+        appraisals = AppraisalRecord.objects.select_related(
+            'employee__user',
+            'cycle',
+            'template',
+            'employee_department_snapshot',
+        ).filter(org=actor.org)
+        if cycle_id:
+            appraisals = appraisals.filter(cycle_id=cycle_id)
+
+        cycles = PerformanceCycle.objects.filter(org=actor.org).order_by('-start_date')
+
+        payload = {
+            'summary': {
+                **appraisals.aggregate(
+                    total_appraisals=Count('id', distinct=True),
+                    awaiting_self_review=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.SELF_REVIEW),
+                        distinct=True,
+                    ),
+                    awaiting_manager_review=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.UNDER_REVIEW),
+                        distinct=True,
+                    ),
+                    pending_signoff=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.PENDING_SIGNOFF),
+                        distinct=True,
+                    ),
+                    published=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.PUBLISHED),
+                        distinct=True,
+                    ),
+                    acknowledged=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.ACKNOWLEDGED),
+                        distinct=True,
+                    ),
+                ),
+            },
+            'by_status': _serialize_status_counts(appraisals),
+            'cycles': PerformanceCycleSerializer(cycles, many=True).data,
+            'recent_appraisals': AppraisalRecordSummarySerializer(
+                appraisals.order_by('-updated_at')[:5],
+                many=True,
+            ).data,
+        }
+        return Response(payload)
+
+
+@extend_schema(tags=['Performance - Reporting'])
+class ManagerPerformanceDashboardView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        actor = _actor_from_request(request)
+        cycle_id = request.query_params.get('cycle_id')
+
+        appraisals = filter_appraisals_for_actor(
+            AppraisalRecord.objects.select_related(
+                'employee__user',
+                'cycle',
+                'template',
+                'employee_department_snapshot',
+            ),
+            actor,
+            scope='manager',
+        )
+        if cycle_id:
+            appraisals = appraisals.filter(cycle_id=cycle_id)
+
+        today = timezone.localdate()
+        payload = {
+            'summary': {
+                **appraisals.aggregate(
+                    assigned_reviews=Count('id', distinct=True),
+                    submitted_reviews=Count(
+                        'id',
+                        filter=Q(
+                            reviewer_assignments__reviewer=actor,
+                            reviewer_assignments__reviewer_role=AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
+                            reviewer_assignments__status=AppraisalReviewerAssignment.Status.SUBMITTED,
+                        ),
+                        distinct=True,
+                    ),
+                    overdue_reviews=Count(
+                        'id',
+                        filter=Q(
+                            reviewer_assignments__reviewer=actor,
+                            reviewer_assignments__reviewer_role=AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
+                            reviewer_assignments__status__in=[
+                                AppraisalReviewerAssignment.Status.PENDING,
+                                AppraisalReviewerAssignment.Status.IN_PROGRESS,
+                            ],
+                            reviewer_assignments__due_date__lt=today,
+                        ),
+                        distinct=True,
+                    ),
+                    published_team_reviews=Count(
+                        'id',
+                        filter=Q(status=AppraisalRecord.Status.PUBLISHED),
+                        distinct=True,
+                    ),
+                ),
+            },
+            'by_status': _serialize_status_counts(appraisals),
+            'appraisals': AppraisalRecordSummarySerializer(
+                appraisals.order_by('-updated_at'),
+                many=True,
+            ).data,
+        }
+        return Response(payload)

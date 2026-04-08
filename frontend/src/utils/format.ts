@@ -3,6 +3,32 @@
  */
 import { addWeeks, endOfISOWeek, getISOWeek, getISOWeekYear, startOfISOWeek } from 'date-fns';
 
+export type NumericLike = number | string | null | undefined;
+
+export function coerceNumber(value: NumericLike): number | null | undefined {
+  if (value === null || value === undefined || value === '') {
+    return value as null | undefined;
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function formatDecimal(value: NumericLike, fallback = '-'): string {
+  const numericValue = coerceNumber(value);
+  if (numericValue === null || numericValue === undefined) {
+    return fallback;
+  }
+
+  return Number.isInteger(numericValue)
+    ? String(numericValue)
+    : numericValue.toFixed(2);
+}
+
 /**
  * Format minutes as "Xh Ym"
  */

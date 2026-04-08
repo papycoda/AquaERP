@@ -5,6 +5,7 @@ from typing import Optional
 
 from audit.services import log_action
 from core.models import EmployeeProfile
+from performance.models import AppraisalRecord
 
 
 class InvalidTransitionError(ValueError):
@@ -24,15 +25,41 @@ class AppraisalWorkflow:
 
     # Use model's Status choices for consistency
     TRANSITIONS = {
-        'NOT_ASSIGNED': ['ASSIGNED', 'LOCKED'],
-        'ASSIGNED': ['SELF_REVIEW', 'UNDER_REVIEW', 'LOCKED'],
-        'SELF_REVIEW': ['UNDER_REVIEW', 'LOCKED'],
-        'UNDER_REVIEW': ['UNDER_REVIEW', 'READY', 'LOCKED'],
-        'READY': ['PENDING_SIGNOFF', 'LOCKED'],
-        'PENDING_SIGNOFF': ['PUBLISHED', 'UNDER_REVIEW', 'LOCKED'],
-        'PUBLISHED': ['ACKNOWLEDGED'],
-        'ACKNOWLEDGED': [],
-        'LOCKED': ['ASSIGNED'],
+        AppraisalRecord.Status.NOT_ASSIGNED: [
+            AppraisalRecord.Status.ASSIGNED,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.ASSIGNED: [
+            AppraisalRecord.Status.SELF_REVIEW,
+            AppraisalRecord.Status.UNDER_REVIEW,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.SELF_REVIEW: [
+            AppraisalRecord.Status.UNDER_REVIEW,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.UNDER_REVIEW: [
+            AppraisalRecord.Status.UNDER_REVIEW,
+            AppraisalRecord.Status.READY,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.READY: [
+            AppraisalRecord.Status.PENDING_SIGNOFF,
+            AppraisalRecord.Status.PUBLISHED,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.PENDING_SIGNOFF: [
+            AppraisalRecord.Status.PUBLISHED,
+            AppraisalRecord.Status.UNDER_REVIEW,
+            AppraisalRecord.Status.LOCKED,
+        ],
+        AppraisalRecord.Status.PUBLISHED: [
+            AppraisalRecord.Status.ACKNOWLEDGED,
+        ],
+        AppraisalRecord.Status.ACKNOWLEDGED: [],
+        AppraisalRecord.Status.LOCKED: [
+            AppraisalRecord.Status.ASSIGNED,
+        ],
     }
 
     @classmethod
@@ -49,33 +76,46 @@ class AppraisalWorkflow:
         return to_status in cls.TRANSITIONS.get(from_status, [])
 
     @classmethod
-    def _can_actor_act(cls, actor: EmployeeProfile, appraisal, action: str) -> bool:
+    def _can_actor_act(cls, actor: EmployeeProfile, appraisal, to_status: str) -> bool:
         """Check if actor has permission to perform action on appraisal.
 
         Args:
             actor: EmployeeProfile performing the action
             appraisal: AppraisalRecord being acted upon
-            action: Type of action being performed
+            to_status: Target status for the transition
 
         Returns:
             True if actor has permission, False otherwise
         """
-        from performance.models import AppraisalReviewerAssignment
+        from performance.services.access import get_official_assignment, get_self_assignment
 
-        # Assigned reviewers can act
-        if AppraisalReviewerAssignment.objects.filter(
-            appraisal=appraisal, reviewer=actor, status__in=['PENDING', 'IN_PROGRESS']
-        ).exists():
-            return True
+        if appraisal.org_id != actor.org_id:
+            return False
 
-        # Admins can do anything
-        if actor.role == 'ADMIN':
-            return True
+        is_subject = appraisal.employee_id == actor.id
+        self_assignment = get_self_assignment(appraisal, actor)
+        official_assignment = get_official_assignment(appraisal, actor)
 
-        # Managers can act on direct reports
-        if action in ['view', 'submit_primary_review']:
-            if appraisal.employee.manager == actor:
-                return True
+        if is_subject:
+            if to_status == AppraisalRecord.Status.UNDER_REVIEW:
+                return self_assignment is not None
+            if to_status == AppraisalRecord.Status.ACKNOWLEDGED:
+                return appraisal.status == AppraisalRecord.Status.PUBLISHED
+            return False
+
+        if official_assignment is not None:
+            return to_status in {
+                AppraisalRecord.Status.READY,
+                AppraisalRecord.Status.UNDER_REVIEW,
+            }
+
+        if actor.role == EmployeeProfile.Role.ADMIN:
+            return to_status in {
+                AppraisalRecord.Status.ASSIGNED,
+                AppraisalRecord.Status.LOCKED,
+                AppraisalRecord.Status.PENDING_SIGNOFF,
+                AppraisalRecord.Status.PUBLISHED,
+            }
 
         return False
 
@@ -114,20 +154,16 @@ class AppraisalWorkflow:
             raise InvalidTransitionError(f'Cannot transition from {from_status} to {to_status}')
 
         # 2. Validate actor permission
-        if not cls._can_actor_act(actor, appraisal, 'transition'):
+        if not cls._can_actor_act(actor, appraisal, to_status):
             raise PermissionDeniedError(
                 f'{actor.user.email} does not have permission to transition this appraisal'
             )
 
-        # 3. Validate org ownership
-        if appraisal.org != actor.org:
-            raise PermissionDeniedError('Org mismatch')
-
-        # 4. Execute transition
+        # 3. Execute transition
         appraisal.status = to_status
         appraisal.save(update_fields=['status'])
 
-        # 5. Log audit
+        # 4. Log audit
         log_action(
             org=appraisal.org,
             actor=actor,

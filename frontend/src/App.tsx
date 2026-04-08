@@ -41,6 +41,17 @@ const HRSettingsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default:
 const HRReportsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRReportsPage })));
 const HRWeeklyReportPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWeeklyReportPage })));
 const HRUserApprovalsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRUserApprovalsPage })));
+const EmployeePerformanceListPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.EmployeePerformanceListPage })));
+const EmployeeAppraisalDetailPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.EmployeeAppraisalDetailPage })));
+const ManagerPerformanceListPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.ManagerPerformanceListPage })));
+const ManagerAppraisalDetailPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.ManagerAppraisalDetailPage })));
+const HRPerformanceDashboardPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.HRPerformanceDashboardPage })));
+const HRAppraisalDetailPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.HRAppraisalDetailPage })));
+const PerformanceCycleListPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.PerformanceCycleListPage })));
+const PerformanceCycleDetailPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.PerformanceCycleDetailPage })));
+const PerformanceTemplateListPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.PerformanceTemplateListPage })));
+const PerformanceTemplateDetailPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.PerformanceTemplateDetailPage })));
+const PerformanceTemplateBuilderPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.PerformanceTemplateBuilderPage })));
 
 // Create Query Client
 const queryClient = new QueryClient({
@@ -93,6 +104,22 @@ function App() {
                 <Route path="timesheet" element={<TimesheetPage />} />
                 <Route path="leave" element={<LeavePage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
+                <Route
+                  path="performance"
+                  element={
+                    <Suspense fallback={<PageLoader />}>
+                      <EmployeePerformanceListPageLazy />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="performance/:id"
+                  element={
+                    <Suspense fallback={<PageLoader />}>
+                      <EmployeeAppraisalDetailPageLazy />
+                    </Suspense>
+                  }
+                />
 
                 {/* Manager Routes */}
                 <Route
@@ -139,6 +166,26 @@ function App() {
                     <ManagerRoute>
                       <Suspense fallback={<PageLoader />}>
                         <ManagerTeamPageLazy />
+                      </Suspense>
+                    </ManagerRoute>
+                  }
+                />
+                <Route
+                  path="manager/performance"
+                  element={
+                    <ManagerRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <ManagerPerformanceListPageLazy />
+                      </Suspense>
+                    </ManagerRoute>
+                  }
+                />
+                <Route
+                  path="manager/performance/:id"
+                  element={
+                    <ManagerRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <ManagerAppraisalDetailPageLazy />
                       </Suspense>
                     </ManagerRoute>
                   }
@@ -271,6 +318,76 @@ function App() {
                         <HRUserApprovalsPageLazy />
                       </Suspense>
                     </ITStaffRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRPerformanceDashboardPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/cycles"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <PerformanceCycleListPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/cycles/:id"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <PerformanceCycleDetailPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/templates"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <PerformanceTemplateListPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/templates/new"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <PerformanceTemplateBuilderPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/templates/:id"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <PerformanceTemplateDetailPageLazy />
+                      </Suspense>
+                    </HRRoute>
+                  }
+                />
+                <Route
+                  path="hr/performance/appraisals/:id"
+                  element={
+                    <HRRoute>
+                      <Suspense fallback={<PageLoader />}>
+                        <HRAppraisalDetailPageLazy />
+                      </Suspense>
+                    </HRRoute>
                   }
                 />
               </Route>

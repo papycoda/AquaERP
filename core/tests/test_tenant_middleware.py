@@ -4,7 +4,6 @@ Tests for TenantMiddleware - automatic tenant context management.
 TDD Approach: These tests are written BEFORE the middleware implementation exists.
 Run them first to verify they fail correctly, then implement core/middleware.py.
 """
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.db.models.signals import post_save
@@ -158,7 +157,7 @@ class TenantMiddlewareTests(TestCase):
         This prevents context leaking between requests.
         This will fail because middleware doesn't exist yet.
         """
-        from core.context import get_current_org_id, set_current_org_id
+        from core.context import get_current_org_id
         from core.middleware import TenantMiddleware
 
         middleware = TenantMiddleware(self._get_response_mock)

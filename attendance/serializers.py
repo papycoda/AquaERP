@@ -1,6 +1,5 @@
 from rest_framework import serializers
 from .models import AttendanceEvent
-from core.models import Assignment
 from core.serializers import AssignmentSerializer
 
 

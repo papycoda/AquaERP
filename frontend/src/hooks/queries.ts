@@ -5,6 +5,7 @@
 import type { AxiosError } from 'axios';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../api/query-keys';
+import { QUERY_STALE_TIME, QUERY_REFETCH_INTERVAL } from '../api/query-constants';
 import { authApi, assignmentApi, attendanceApi, timesheetApi, leaveApi } from '../api';
 import { opsApi } from '../api/ops';
 import type { OpsMessageCreate } from '../api/ops';
@@ -24,7 +25,7 @@ export function useCurrentUser() {
     queryKey: queryKeys.currentUser,
     queryFn: () => authApi.getCurrentUser(),
     retry: false,
-    staleTime: 5 * 60 * 1000 // 5 minutes
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -70,7 +71,7 @@ export function useActiveAssignments() {
   return useQuery({
     queryKey: queryKeys.activeAssignments,
     queryFn: () => assignmentApi.getActive(),
-    staleTime: 10 * 60 * 1000 // 10 minutes
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -80,7 +81,7 @@ export function useAttendanceDay(date: string) {
     queryKey: queryKeys.attendanceDay(date),
     queryFn: () => attendanceApi.getDay(date),
     enabled: !!date,
-    staleTime: 2 * 60 * 1000 // 2 minutes
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -89,7 +90,7 @@ export function useAttendanceWeek(weekStart: string) {
     queryKey: queryKeys.attendanceWeek(weekStart),
     queryFn: () => attendanceApi.getWeek(weekStart),
     enabled: !!weekStart,
-    staleTime: 5 * 60 * 1000 // 5 minutes
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -145,7 +146,7 @@ export function useCurrentTimesheet() {
   return useQuery({
     queryKey: queryKeys.currentTimesheet,
     queryFn: () => timesheetApi.getCurrent(),
-    staleTime: 5 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -153,7 +154,7 @@ export function useSubmittedTimesheets(weekStart?: string) {
   return useQuery({
     queryKey: queryKeys.submittedTimesheets(weekStart),
     queryFn: () => opsApi.managerTimesheets.listSubmitted(weekStart),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -162,7 +163,7 @@ export function useTimesheet(id: string) {
     queryKey: queryKeys.timesheet(id),
     queryFn: () => timesheetApi.getById(id),
     enabled: !!id,
-    staleTime: 5 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -216,7 +217,7 @@ export function useLeaveTypes() {
   return useQuery({
     queryKey: queryKeys.leaveTypes,
     queryFn: () => leaveApi.getTypes(),
-    staleTime: 60 * 60 * 1000 // 1 hour
+    staleTime: QUERY_STALE_TIME.HOUR,
   });
 }
 
@@ -224,7 +225,7 @@ export function useLeaveBalances() {
   return useQuery({
     queryKey: queryKeys.leaveBalances,
     queryFn: () => leaveApi.getBalances(),
-    staleTime: 5 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -232,7 +233,7 @@ export function useLeaveRequests() {
   return useQuery({
     queryKey: queryKeys.leaveRequests,
     queryFn: () => leaveApi.getRequests(),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -240,7 +241,7 @@ export function useManagerLeaveRequests() {
   return useQuery({
     queryKey: queryKeys.managerLeaveRequests,
     queryFn: () => opsApi.managerLeave.listRequests('team'),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -249,8 +250,8 @@ export function useManagerTeamStatus(date: string) {
     queryKey: queryKeys.managerTeamStatus(date),
     queryFn: () => opsApi.managerTeam.getStatus(date),
     enabled: !!date,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000
+    staleTime: QUERY_STALE_TIME.MINUTE,
+    refetchInterval: QUERY_REFETCH_INTERVAL.MINUTE,
   });
 }
 
@@ -301,7 +302,7 @@ export function useExceptions(status?: string) {
   return useQuery({
     queryKey: queryKeys.exceptions(status),
     queryFn: () => opsApi.managerExceptions.list(status),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -336,7 +337,7 @@ export function useHrPeople() {
   return useQuery({
     queryKey: queryKeys.hrPeople,
     queryFn: () => opsApi.hr.listPeople(),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -344,7 +345,7 @@ export function useHrLegalEntities() {
   return useQuery({
     queryKey: queryKeys.hrLegalEntities,
     queryFn: () => opsApi.hr.listLegalEntities(),
-    staleTime: 10 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -364,7 +365,7 @@ export function useHrLeaveRequests() {
   return useQuery({
     queryKey: queryKeys.hrLeaveRequests,
     queryFn: () => opsApi.hr.listLeaveRequests(),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -372,7 +373,7 @@ export function useHrLeaveBalances() {
   return useQuery({
     queryKey: queryKeys.hrLeaveBalances,
     queryFn: () => opsApi.hr.listLeaveBalances(),
-    staleTime: 5 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -392,7 +393,7 @@ export function useHrLeaveTypes() {
   return useQuery({
     queryKey: queryKeys.hrLeaveTypes,
     queryFn: () => opsApi.hr.listLeaveTypes(),
-    staleTime: 60 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.HOUR,
   });
 }
 
@@ -434,7 +435,7 @@ export function useHrClients() {
   return useQuery({
     queryKey: queryKeys.hrClients,
     queryFn: () => opsApi.hr.listClients(),
-    staleTime: 10 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -466,7 +467,7 @@ export function useHrProjects(clientId?: string) {
     queryKey: queryKeys.hrProjects(clientId),
     queryFn: () => opsApi.hr.listProjects(clientId),
     enabled: !!clientId,
-    staleTime: 10 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -475,7 +476,7 @@ export function useHrSites(clientId?: string) {
     queryKey: queryKeys.hrSites(clientId),
     queryFn: () => opsApi.hr.listSites(clientId),
     enabled: !!clientId,
-    staleTime: 10 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -525,7 +526,7 @@ export function useHrHolidays(year?: number, legalEntity?: string) {
   return useQuery({
     queryKey: queryKeys.hrHolidays(year, legalEntity),
     queryFn: () => opsApi.hr.listHolidays(year, legalEntity),
-    staleTime: 10 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 
@@ -581,7 +582,7 @@ export function useHrHolidayImpact(startDate?: string, endDate?: string, legalEn
     queryKey: queryKeys.hrHolidayImpact(startDate, endDate, legalEntity),
     queryFn: () => opsApi.hr.holidayImpact(startDate as string, endDate as string, legalEntity),
     enabled: !!startDate && !!endDate,
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -589,7 +590,7 @@ export function useHrOpenExceptions() {
   return useQuery({
     queryKey: queryKeys.hrOpenExceptions,
     queryFn: () => opsApi.hr.listOpenExceptions(),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -598,7 +599,7 @@ export function useStaffDirectory(filters?: Record<string, string | boolean | un
   return useQuery({
     queryKey: queryKeys.hrStaffDirectory(filters),
     queryFn: () => opsApi.hr.listStaffDirectory(filters),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -627,7 +628,7 @@ export function useHrAssignmentsList(filters?: Record<string, string | boolean |
   return useQuery({
     queryKey: queryKeys.hrAssignments(filters),
     queryFn: () => opsApi.hr.listAssignments(filters),
-    staleTime: 2 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -643,8 +644,8 @@ export function usePendingProvisioning(statusFilter?: 'ALL' | 'PENDING_HR' | 'AC
       canReadPendingProvisioning
         ? opsApi.hr.listPendingProvisioning(effectiveStatus)
         : opsApi.hr.listMyProvisioning(effectiveStatus),
-    staleTime: 2 * 60 * 1000,
-    refetchInterval: 30 * 1000 // Poll every 30 seconds
+    staleTime: QUERY_STALE_TIME.SHORT,
+    refetchInterval: QUERY_REFETCH_INTERVAL.THIRTY_SECONDS,
   });
 }
 
@@ -717,7 +718,7 @@ export function useWeeklyFlights(weekStart: string) {
     queryKey: queryKeys.hrWeeklyFlights(weekStart),
     queryFn: () => opsApi.hr.flights.getForWeek(weekStart),
     enabled: !!weekStart,
-    staleTime: 5 * 60 * 1000
+    staleTime: QUERY_STALE_TIME.MEDIUM,
   });
 }
 
@@ -786,8 +787,8 @@ export function useNotifications() {
   return useQuery({
     queryKey: queryKeys.notifications,
     queryFn: () => opsApi.notifications.list(),
-    staleTime: 1 * 60 * 1000, // 1 minute
-    refetchInterval: 2 * 60 * 1000 // Refetch every 2 minutes
+    staleTime: QUERY_STALE_TIME.MINUTE,
+    refetchInterval: QUERY_REFETCH_INTERVAL.TWO_MINUTES,
   });
 }
 
@@ -795,8 +796,8 @@ export function useUnreadCount() {
   return useQuery({
     queryKey: queryKeys.unreadCount,
     queryFn: () => opsApi.notifications.getUnreadCount(),
-    staleTime: 30 * 1000, // 30 seconds
-    refetchInterval: 1 * 60 * 1000 // Refetch every minute
+    staleTime: 30 * 1000, // 30 seconds - kept as specific value
+    refetchInterval: QUERY_REFETCH_INTERVAL.MINUTE,
   });
 }
 
@@ -826,7 +827,7 @@ export function useNotificationPreferences() {
   return useQuery({
     queryKey: queryKeys.notificationPreferences,
     queryFn: () => opsApi.notifications.getPreferences(),
-    staleTime: 10 * 60 * 1000 // 10 minutes
+    staleTime: QUERY_STALE_TIME.LONG,
   });
 }
 

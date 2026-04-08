@@ -23,6 +23,10 @@ class AppraisalWorkflowUnitTests(TestCase):
             "READY to PENDING_SIGNOFF should be valid",
         )
         self.assertTrue(
+            AppraisalWorkflow.can_transition("READY", "PUBLISHED"),
+            "READY to PUBLISHED should be valid",
+        )
+        self.assertTrue(
             AppraisalWorkflow.can_transition("PENDING_SIGNOFF", "PUBLISHED"),
             "PENDING_SIGNOFF to PUBLISHED should be valid",
         )

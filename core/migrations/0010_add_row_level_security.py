@@ -38,6 +38,9 @@ def enable_rls(apps, schema_editor):
     """
     from django.db import connection
 
+    if connection.vendor != 'postgresql':
+        return
+
     with connection.cursor() as cursor:
         for table in TENANT_TABLES:
             # Enable RLS
@@ -64,6 +67,9 @@ def enable_rls(apps, schema_editor):
 def disable_rls(apps, schema_editor):
     """Disable Row-Level Security on all tenant-scoped tables."""
     from django.db import connection
+
+    if connection.vendor != 'postgresql':
+        return
 
     with connection.cursor() as cursor:
         for table in TENANT_TABLES:

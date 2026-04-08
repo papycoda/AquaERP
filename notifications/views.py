@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from django.utils import timezone
 from django.core.exceptions import ObjectDoesNotExist
-from .models import Notification, NotificationPreference
+from .models import Notification
 from .serializers import NotificationSerializer, NotificationPreferenceSerializer, MarkReadSerializer
 from .services import get_or_create_preferences
 

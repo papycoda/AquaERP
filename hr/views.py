@@ -9,11 +9,19 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 
 from core.models import EmployeeProfile, LegalEntity, Assignment
-from core.permissions import IsOrgAdmin, IsManagerOrAdmin, IsITStaffOrManagerOrAdmin, get_fresh_employee_profile
+from core.permissions import (
+    IsITStaffOrManagerOrAdmin,
+    IsManagerOrAdmin,
+    IsOrgAdmin,
+    get_fresh_employee_profile,
+    get_request_employee,
+)
 from core.serializers import LegalEntitySerializer
-from core.mixins import EmployeeFilterMixin
+from core.mixins import EmployeeFilterMixin, AuditLogMixin
+from core.exceptions import ValidationError, NotFoundError
 from leave.models import LeaveType, LeaveBalance, LeaveRequest
-from leave.serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer
+from leave.serializers import LeaveRequestSerializer
+from leave.services import annotate_leave_balance_totals
 from hr.models import UserProvisioning, WeeklyFlight
 
 from .serializers import (
@@ -72,7 +80,7 @@ class HRLegalEntityListView(generics.ListAPIView):
         description='Retrieve legal entities for the organization'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_request_employee(self.request)
         return LegalEntity.objects.filter(org=employee.org).order_by('name', 'id')
 
 
@@ -88,15 +96,12 @@ class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
     )
     def get(self, request, id):
         """Get person details by ID."""
-        employee = request.user.employee_profile
+        employee = get_request_employee(request)
 
         try:
             person = EmployeeProfile.objects.get(id=id, org=employee.org)
         except EmployeeProfile.DoesNotExist:
-            return Response(
-                {'error': 'Employee not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Employee not found')
 
         serializer = HRPeopleSerializer(person)
         return Response(serializer.data)
@@ -107,15 +112,12 @@ class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
     )
     def patch(self, request, id):
         """Update person details by ID."""
-        employee = request.user.employee_profile
+        employee = get_request_employee(request)
 
         try:
             person = EmployeeProfile.objects.get(id=id, org=employee.org)
         except EmployeeProfile.DoesNotExist:
-            return Response(
-                {'error': 'Employee not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Employee not found')
 
         serializer = HRPeopleUpdateSerializer(person, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -155,15 +157,12 @@ class StaffDirectoryDetailView(generics.RetrieveUpdateAPIView):
     )
     def get(self, request, id):
         """Get person details by ID."""
-        employee = request.user.employee_profile
+        employee = get_request_employee(request)
 
         try:
             person = EmployeeProfile.objects.get(id=id, org=employee.org)
         except EmployeeProfile.DoesNotExist:
-            return Response(
-                {'error': 'Employee not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Employee not found')
 
         serializer = HRPeopleSerializer(person)
         return Response(serializer.data)
@@ -174,15 +173,12 @@ class StaffDirectoryDetailView(generics.RetrieveUpdateAPIView):
     )
     def patch(self, request, id):
         """Update person details by ID."""
-        employee = request.user.employee_profile
+        employee = get_request_employee(request)
 
         try:
             person = EmployeeProfile.objects.get(id=id, org=employee.org)
         except EmployeeProfile.DoesNotExist:
-            return Response(
-                {'error': 'Employee not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Employee not found')
 
         serializer = HRPeopleUpdateSerializer(person, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -205,7 +201,7 @@ class HRLeaveTypeListView(generics.ListAPIView):
         description='Retrieve all leave types with extended fields for HR management'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_request_employee(self.request)
         return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
 
@@ -240,7 +236,7 @@ class HRLeaveTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         """Restrict leave type detail operations to the requester's organization."""
-        employee = self.request.user.employee_profile
+        employee = get_request_employee(self.request)
         return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
     @extend_schema(
@@ -277,7 +273,7 @@ class HRLeaveBalanceListView(generics.ListAPIView):
         description='Retrieve leave balances for all employees with computed fields'
     )
     def get_queryset(self):
-        employee = self.request.user.employee_profile
+        employee = get_request_employee(self.request)
         queryset = LeaveBalance.objects.filter(org=employee.org).select_related(
             'employee__user', 'leave_type'
         ).order_by('year', 'leave_type__name', 'employee__user__last_name')
@@ -288,10 +284,7 @@ class HRLeaveBalanceListView(generics.ListAPIView):
             try:
                 year_int = int(year)
             except (ValueError, TypeError):
-                return Response(
-                    {'error': 'Invalid year parameter. Must be an integer.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+                raise ValidationError('Invalid year parameter. Must be an integer.')
             queryset = queryset.filter(year=year_int)
         else:
             # Default to current year
@@ -307,7 +300,7 @@ class HRLeaveBalanceListView(generics.ListAPIView):
         if leave_type_id:
             queryset = queryset.filter(leave_type_id=leave_type_id)
 
-        return queryset
+        return annotate_leave_balance_totals(queryset)
 
 
 class HRLeaveBalanceDetailView(generics.RetrieveAPIView):
@@ -324,21 +317,20 @@ class HRLeaveBalanceDetailView(generics.RetrieveAPIView):
     )
     def get(self, request, id):
         """Get leave balance details by ID."""
-        employee = request.user.employee_profile
+        employee = get_request_employee(request)
 
         try:
-            balance = LeaveBalance.objects.get(id=id, org=employee.org)
+            balance = annotate_leave_balance_totals(
+                LeaveBalance.objects.filter(org=employee.org)
+            ).get(id=id)
         except LeaveBalance.DoesNotExist:
-            return Response(
-                {'error': 'Leave balance not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Leave balance not found')
 
         serializer = HRLeaveBalanceSerializer(balance)
         return Response(serializer.data)
 
 
-class HRLeaveBalanceAdjustView(generics.GenericAPIView):
+class HRLeaveBalanceAdjustView(AuditLogMixin, generics.GenericAPIView):
     """
     Adjust leave balance for an employee (HR Admin only).
     """
@@ -351,17 +343,12 @@ class HRLeaveBalanceAdjustView(generics.GenericAPIView):
     )
     def post(self, request, id):
         """Adjust leave balance."""
-        from audit.services import log_action
-
-        hr_employee = request.user.employee_profile
+        hr_employee = get_request_employee(request)
 
         try:
             balance = LeaveBalance.objects.get(id=id, org=hr_employee.org)
         except LeaveBalance.DoesNotExist:
-            return Response(
-                {'error': 'Leave balance not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Leave balance not found')
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -377,18 +364,13 @@ class HRLeaveBalanceAdjustView(generics.GenericAPIView):
 
         # Ensure balance doesn't go negative
         if new_balance < 0:
-            return Response(
-                {'error': f'Adjustment would result in negative balance. Current: {balance.balance_days}, Adjustment: {amount}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError(f'Adjustment would result in negative balance. Current: {balance.balance_days}, Adjustment: {amount}')
 
         balance.balance_days = new_balance
         balance.save()
 
         # Create audit log
-        log_action(
-            org=hr_employee.org,
-            actor=hr_employee,
+        self.log_audit(
             action='adjust_leave_balance',
             entity_type='LeaveBalance',
             entity_id=balance.id,
@@ -559,7 +541,7 @@ class HRAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
         return Assignment.objects.filter(org=employee.org).order_by('-created_at')
 
 
-class HREndAssignmentView(generics.GenericAPIView):
+class HREndAssignmentView(AuditLogMixin, generics.GenericAPIView):
     """
     End an active assignment (HR Admin only).
     Sets is_active=False and creates an audit log.
@@ -573,17 +555,12 @@ class HREndAssignmentView(generics.GenericAPIView):
     )
     def post(self, request, id):
         """End an assignment and create audit log."""
-        from audit.services import log_action
-
         hr_employee = request.user.employee_profile
 
         try:
             assignment = Assignment.objects.get(id=id, org=hr_employee.org)
         except Assignment.DoesNotExist:
-            return Response(
-                {'error': 'Assignment not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Assignment not found')
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -604,9 +581,7 @@ class HREndAssignmentView(generics.GenericAPIView):
         assignment.save()
 
         # Create audit log
-        log_action(
-            org=hr_employee.org,
-            actor=hr_employee,
+        self.log_audit(
             action='end_assignment',
             entity_type='Assignment',
             entity_id=assignment.id,
@@ -651,18 +626,12 @@ class HRAssignmentBulkCreateView(generics.GenericAPIView):
         try:
             client = Client.objects.get(id=data['client_id'], org=org)
         except Client.DoesNotExist:
-            return Response(
-                {'error': 'Client not found'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise NotFoundError('Client not found')
 
         try:
             project = Project.objects.get(id=data['project_id'], org=org, client=client)
         except Project.DoesNotExist:
-            return Response(
-                {'error': 'Project not found or does not belong to the specified client'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise NotFoundError('Project not found or does not belong to the specified client')
 
         # Validate site if provided
         site = None
@@ -670,10 +639,7 @@ class HRAssignmentBulkCreateView(generics.GenericAPIView):
             try:
                 site = ClientSite.objects.get(id=data['site_id'], org=org, client=client)
             except ClientSite.DoesNotExist:
-                return Response(
-                    {'error': 'Site not found or does not belong to the specified client'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+                raise NotFoundError('Site not found or does not belong to the specified client')
 
         employee_ids = data['employee_ids']
         created_ids = []
@@ -954,7 +920,7 @@ class ProvisioningResendInviteView(generics.GenericAPIView):
         return Response({'message': 'Invite sent successfully'})
 
 
-class ProvisioningApproveView(generics.GenericAPIView):
+class ProvisioningApproveView(AuditLogMixin, generics.GenericAPIView):
     """
     Approve a provisioning request (HR Admin only).
     """
@@ -967,7 +933,6 @@ class ProvisioningApproveView(generics.GenericAPIView):
     )
     def post(self, request, id):
         """Approve a provisioning request."""
-        from audit.services import log_action
         from django.utils import timezone
         from hr.models import UserProvisioning
 
@@ -1011,9 +976,7 @@ class ProvisioningApproveView(generics.GenericAPIView):
             invite_error = 'Approval succeeded, but invite email failed. Use resend invite.'
 
         # Audit log
-        log_action(
-            org=hr_employee.org,
-            actor=hr_employee,
+        self.log_audit(
             action='approve_user_provisioning',
             entity_type='UserProvisioning',
             entity_id=provisioning.id,
@@ -1032,7 +995,7 @@ class ProvisioningApproveView(generics.GenericAPIView):
         return Response(response_data)
 
 
-class ProvisioningRejectView(generics.GenericAPIView):
+class ProvisioningRejectView(AuditLogMixin, generics.GenericAPIView):
     """
     Reject a provisioning request (HR Admin only).
     """
@@ -1045,8 +1008,6 @@ class ProvisioningRejectView(generics.GenericAPIView):
     )
     def post(self, request, id):
         """Reject a provisioning request."""
-        from audit.services import log_action
-        from django.utils import timezone
         from hr.models import UserProvisioning
 
         hr_employee = request.user.employee_profile
@@ -1077,9 +1038,7 @@ class ProvisioningRejectView(generics.GenericAPIView):
         provisioning.employee_profile.save()
 
         # Audit log
-        log_action(
-            org=hr_employee.org,
-            actor=hr_employee,
+        self.log_audit(
             action='reject_user_provisioning',
             entity_type='UserProvisioning',
             entity_id=provisioning.id,
@@ -1261,7 +1220,7 @@ class WeeklyFlightBulkView(generics.GenericAPIView):
         )
 
 
-class EmployeeOffboardView(generics.GenericAPIView):
+class EmployeeOffboardView(AuditLogMixin, generics.GenericAPIView):
     """
     Offboard an employee (HR Admin only).
     Records exit information and marks employee as inactive.
@@ -1275,8 +1234,6 @@ class EmployeeOffboardView(generics.GenericAPIView):
     )
     def post(self, request, id):
         """Offboard an employee by recording exit details."""
-        from audit.services import log_action
-
         hr_employee = request.user.employee_profile
 
         try:
@@ -1308,9 +1265,7 @@ class EmployeeOffboardView(generics.GenericAPIView):
         person.save()
 
         # Audit log
-        log_action(
-            org=hr_employee.org,
-            actor=hr_employee,
+        self.log_audit(
             action='offboard_employee',
             entity_type='EmployeeProfile',
             entity_id=person.id,

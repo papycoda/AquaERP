@@ -14,6 +14,7 @@ interface NavItem {
   icon: React.ReactNode;
   requiresRole?: 'MANAGER' | 'ADMIN';
   requiresITStaffOrAdmin?: boolean;
+  hideForRoles?: Array<'MANAGER' | 'ADMIN'>;
 }
 
 // SVG Icons
@@ -41,6 +42,11 @@ const Icons = {
   manager: (
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+    </svg>
+  ),
+  performance: (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3v18h18M7 14l3-3 3 2 5-6" />
     </svg>
   ),
   hr: (
@@ -79,16 +85,19 @@ const employeeNav: NavItem[] = [
   { to: '/app/dashboard', label: 'Dashboard', icon: Icons.dashboard },
   { to: '/app/clock', label: 'Clock', icon: Icons.clock },
   { to: '/app/timesheet', label: 'Timesheet', icon: Icons.timesheet },
-  { to: '/app/leave', label: 'Leave', icon: Icons.leave }
+  { to: '/app/leave', label: 'Leave', icon: Icons.leave },
+  { to: '/app/performance', label: 'My Performance', icon: Icons.performance }
 ];
 
 const managerNav: NavItem[] = [
   { to: '/app/manager', label: 'Manager', icon: Icons.manager, requiresRole: 'MANAGER' },
+  { to: '/app/manager/performance', label: 'Team Reviews', icon: Icons.performance, requiresRole: 'MANAGER' },
   { to: '/app/hr/work/clients', label: 'Work Setup', icon: Icons.hr, requiresRole: 'MANAGER' }
 ];
 
 const hrNav: NavItem[] = [
   { to: '/app/hr', label: 'HR Admin', icon: Icons.hr, requiresRole: 'ADMIN' },
+  { to: '/app/hr/performance', label: 'Performance Admin', icon: Icons.performance, requiresRole: 'ADMIN' },
   { to: '/app/hr/weekly-report', label: 'Weekly Report', icon: Icons.timesheet, requiresRole: 'ADMIN' },
   { to: '/app/hr/approvals', label: 'User Approvals', icon: Icons.users, requiresITStaffOrAdmin: true }
 ];
@@ -103,6 +112,9 @@ export function AppShell() {
   const itStaff = isITStaff();
 
   const visibleNav = [...employeeNav, ...managerNav, ...hrNav].filter((item) => {
+    if (item.hideForRoles?.includes(role as 'MANAGER' | 'ADMIN')) {
+      return false;
+    }
     if (item.requiresITStaffOrAdmin) {
       return itStaff || role === 'ADMIN';
     }
@@ -123,7 +135,9 @@ export function AppShell() {
 
   // Get active route label for mobile header
   const getActiveLabel = () => {
-    const activeItem = visibleNav.find(item => location.pathname.startsWith(item.to));
+    const activeItem = [...visibleNav]
+      .sort((left, right) => right.to.length - left.to.length)
+      .find(item => location.pathname.startsWith(item.to));
     return activeItem?.label || 'AquaERP';
   };
 

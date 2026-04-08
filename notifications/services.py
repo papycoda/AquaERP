@@ -2,7 +2,6 @@ from datetime import datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 from django.utils import timezone
 from django.db.models import Q
-from django.conf import settings
 from .models import Notification, NotificationPreference
 from attendance.models import AttendanceEvent
 from attendance.services import detect_open_session

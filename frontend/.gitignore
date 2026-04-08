@@ -6,6 +6,7 @@ node_modules
 # Testing
 coverage
 playwright-report
+playwright-report-live
 test-results
 
 # Production

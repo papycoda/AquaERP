@@ -1,7 +1,8 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import DecimalField, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from .models import LeaveRequest, LeaveBalance
 from holidays.models import Holiday
@@ -21,6 +22,36 @@ class LeaveApprovalInsufficientBalanceError(Exception):
         super().__init__(
             f"Insufficient leave balance at approval. Available: {balance_days} days, Requested: {working_days} days"
         )
+
+
+def annotate_leave_balance_totals(queryset):
+    """
+    Annotate leave balances with approved and pending usage totals in one query.
+    """
+    total_field = DecimalField(max_digits=7, decimal_places=2)
+    matching_requests = LeaveRequest.objects.filter(
+        org=OuterRef('org'),
+        employee=OuterRef('employee'),
+        leave_type=OuterRef('leave_type'),
+        start_date__year=OuterRef('year'),
+    )
+    grouped_requests = lambda status: (
+        matching_requests.filter(status=status)
+        .values('employee_id')
+        .annotate(total=Coalesce(Sum('working_days'), Value(Decimal('0.00'), output_field=total_field)))
+        .values('total')[:1]
+    )
+
+    return queryset.annotate(
+        used_days_total=Coalesce(
+            Subquery(grouped_requests(LeaveRequest.Status.APPROVED), output_field=total_field),
+            Value(Decimal('0.00'), output_field=total_field),
+        ),
+        pending_days_total=Coalesce(
+            Subquery(grouped_requests(LeaveRequest.Status.PENDING), output_field=total_field),
+            Value(Decimal('0.00'), output_field=total_field),
+        ),
+    )
 
 
 def get_holiday_dates(org, start_date, end_date, legal_entity=None):

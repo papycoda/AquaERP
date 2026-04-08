@@ -8,6 +8,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { opsApi } from '../api/ops';
 import { queryKeys } from '../api/query-keys';
+import { QUERY_STALE_TIME } from '../api/query-constants';
 import type {
   AssignmentCreateInput,
   AssignmentUpdateInput,
@@ -44,7 +45,7 @@ export function useHrAssignments(filters?: AssignmentFilters) {
       const result = await opsApi.hr.listAssignments(filters);
       return result.available ? result.data : { count: 0, next: null, previous: null, results: [] };
     },
-    staleTime: 2 * 60 * 1000 // 2 minutes
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 

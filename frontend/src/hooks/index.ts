@@ -5,3 +5,4 @@ export { useWeekPicker } from './useWeekPicker';
 
 export * from './queries';
 export * from './hrAssignments';
+export * from './performance';

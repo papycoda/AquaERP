@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from core.permissions import get_request_employee
 from .models import (
     RatingScale, RatingScaleOption,
     PerformanceTemplate, PerformanceTemplateSection, PerformanceTemplateItem, PerformanceTemplateScope,
@@ -6,6 +7,7 @@ from .models import (
     AppraisalRecord, AppraisalReviewerAssignment, AppraisalResponse,
     AppraisalSignoff, AppraisalSectionScore, DevelopmentPlan,
 )
+from .services.access import build_actor_context
 
 
 class RatingScaleOptionSerializer(serializers.ModelSerializer):
@@ -24,10 +26,12 @@ class RatingScaleSerializer(serializers.ModelSerializer):
 
 
 class PerformanceTemplateItemSerializer(serializers.ModelSerializer):
+    rating_scale_detail = RatingScaleSerializer(source='rating_scale', read_only=True)
+
     class Meta:
         model = PerformanceTemplateItem
         fields = ['id', 'key', 'label', 'description', 'item_type', 'weight',
-                  'rating_scale', 'is_required', 'affects_score', 'sort_order']
+                  'rating_scale', 'rating_scale_detail', 'is_required', 'affects_score', 'sort_order']
 
 
 class PerformanceTemplateSectionSerializer(serializers.ModelSerializer):
@@ -51,11 +55,13 @@ class PerformanceTemplateSerializer(serializers.ModelSerializer):
 
 
 class PerformanceCycleSerializer(serializers.ModelSerializer):
+    default_template_name = serializers.CharField(source='default_template.name', read_only=True)
+
     class Meta:
         model = PerformanceCycle
         fields = ['id', 'name', 'code', 'frequency', 'period_label', 'start_date',
                   'self_review_deadline', 'reviewer_deadline', 'signoff_deadline',
-                  'lock_date', 'status', 'default_template']
+                  'lock_date', 'status', 'default_template', 'default_template_name']
 
 
 class ReviewerAssignmentSerializer(serializers.ModelSerializer):
@@ -70,28 +76,70 @@ class ReviewerAssignmentSerializer(serializers.ModelSerializer):
 class AppraisalResponseSerializer(serializers.ModelSerializer):
     class Meta:
         model = AppraisalResponse
-        fields = ['id', 'template_item', 'numeric_value', 'text_value', 'json_value', 'is_submitted']
+        fields = ['id', 'template_item', 'reviewer_assignment', 'numeric_value', 'text_value', 'json_value', 'is_submitted']
 
 
 class AppraisalRecordSerializer(serializers.ModelSerializer):
     reviewer_assignments = ReviewerAssignmentSerializer(many=True, read_only=True)
     responses = AppraisalResponseSerializer(many=True, read_only=True)
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
+    cycle_name = serializers.CharField(source='cycle.name', read_only=True)
+    period_label = serializers.CharField(source='cycle.period_label', read_only=True)
+    employee_department_name = serializers.CharField(
+        source='employee_department_snapshot.name',
+        read_only=True,
+    )
+    template_name = serializers.CharField(source='template.name', read_only=True)
 
     class Meta:
         model = AppraisalRecord
-        fields = ['id', 'cycle', 'employee', 'employee_name', 'status', 'template',
+        fields = ['id', 'cycle', 'cycle_name', 'period_label', 'employee', 'employee_name',
+                  'employee_department_name', 'status', 'template', 'template_name',
                   'official_score', 'official_rating_label', 'template_version', 'template_snapshot',
                   'self_score', 'variance_score', 'published_at', 'acknowledged_at',
                   'reviewer_assignments', 'responses']
-        read_only_fields = ['template_snapshot']
+        read_only_fields = ['template_version', 'template_snapshot']
+
+
+class AppraisalRecordSummarySerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
+    cycle_name = serializers.CharField(source='cycle.name', read_only=True)
+    period_label = serializers.CharField(source='cycle.period_label', read_only=True)
+    employee_department_name = serializers.CharField(
+        source='employee_department_snapshot.name',
+        read_only=True,
+    )
+    template_name = serializers.CharField(source='template.name', read_only=True)
+
+    class Meta:
+        model = AppraisalRecord
+        fields = [
+            'id',
+            'cycle',
+            'cycle_name',
+            'period_label',
+            'employee',
+            'employee_name',
+            'employee_department_name',
+            'status',
+            'template',
+            'template_name',
+            'official_score',
+            'official_rating_label',
+            'self_score',
+            'variance_score',
+            'published_at',
+            'acknowledged_at',
+        ]
 
 
 class DevelopmentPlanSerializer(serializers.ModelSerializer):
+    owner_name = serializers.CharField(source='owner.user.get_full_name', read_only=True)
+
     class Meta:
         model = DevelopmentPlan
         fields = ['id', 'appraisal', 'title', 'development_area', 'action_item',
-                  'owner', 'target_date', 'status']
+                  'owner', 'owner_name', 'target_date', 'status']
 
 
 class AppraisalSignoffSerializer(serializers.ModelSerializer):
@@ -104,10 +152,11 @@ class AppraisalSignoffSerializer(serializers.ModelSerializer):
 
 
 class AppraisalSectionScoreSerializer(serializers.ModelSerializer):
+    template_section_title = serializers.CharField(source='template_section.title', read_only=True)
 
     class Meta:
         model = AppraisalSectionScore
-        fields = ['id', 'appraisal', 'template_section', 'score_context', 'raw_score',
+        fields = ['id', 'appraisal', 'template_section', 'template_section_title', 'score_context', 'raw_score',
                   'weighted_score', 'normalized_score', 'calculated_at']
 
 
@@ -117,3 +166,71 @@ class PerformanceTemplateScopeSerializer(serializers.ModelSerializer):
     class Meta:
         model = PerformanceTemplateScope
         fields = ['id', 'template', 'department', 'department_name', 'priority', 'is_active']
+
+
+class AppraisalDraftResponseInputSerializer(serializers.Serializer):
+    template_item = serializers.UUIDField(required=False)
+    template_item_key = serializers.CharField(required=False)
+    numeric_value = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+    text_value = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    json_value = serializers.JSONField(required=False)
+
+    def validate(self, attrs):
+        if not attrs.get('template_item') and not attrs.get('template_item_key'):
+            raise serializers.ValidationError(
+                'Either template_item or template_item_key is required.'
+            )
+        return attrs
+
+
+class AppraisalActionSerializer(serializers.Serializer):
+    responses = AppraisalDraftResponseInputSerializer(many=True, required=False)
+    note = serializers.CharField(required=False, allow_blank=True)
+    comment = serializers.CharField(required=False, allow_blank=True)
+
+
+class AppraisalDetailSerializer(serializers.ModelSerializer):
+    appraisal = serializers.SerializerMethodField()
+    actor_context = serializers.SerializerMethodField()
+    template_snapshot = serializers.JSONField(read_only=True)
+    section_scores = AppraisalSectionScoreSerializer(many=True, read_only=True)
+    signoffs = AppraisalSignoffSerializer(many=True, read_only=True)
+    development_plans = DevelopmentPlanSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AppraisalRecord
+        fields = [
+            'appraisal',
+            'actor_context',
+            'template_snapshot',
+            'section_scores',
+            'signoffs',
+            'development_plans',
+        ]
+
+    def get_appraisal(self, obj):
+        return AppraisalRecordSerializer(obj, context=self.context).data
+
+    def get_actor_context(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return None
+
+        actor = get_request_employee(request)
+        if actor is None:
+            return None
+
+        actor_context = build_actor_context(obj, actor)
+        current_assignment = actor_context.get('current_assignment')
+        if current_assignment is not None:
+            actor_context['current_assignment'] = ReviewerAssignmentSerializer(
+                current_assignment,
+                context=self.context,
+            ).data
+
+        return actor_context

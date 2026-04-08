@@ -7,15 +7,16 @@ from django.utils import timezone
 from .models import LeaveType, LeaveBalance, LeaveRequest
 from .serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer, LeaveRequestCreateSerializer
 from .services import (
+    annotate_leave_balance_totals,
     compute_working_days,
     validate_leave_overlap,
     approve_leave,
     LeaveApprovalAuthorizationError,
     LeaveApprovalInsufficientBalanceError,
 )
-from core.permissions import IsManagerOrAdmin
-from core.mixins import EmployeeRequiredMixin
-from audit.services import log_action
+from core.permissions import IsManagerOrAdmin, IsEmployeeSelfOrManagerOrAdmin
+from core.mixins import EmployeeRequiredMixin, AuditLogMixin
+from core.exceptions import ValidationError, NotFoundError, PermissionDeniedError, ConflictError
 
 
 class LeaveTypeListView(EmployeeRequiredMixin, generics.ListAPIView):
@@ -47,10 +48,11 @@ class LeaveBalanceListView(EmployeeRequiredMixin, generics.ListAPIView):
         description='Retrieve leave balances for current employee'
     )
     def get_queryset(self):
-        return LeaveBalance.objects.filter(
+        queryset = LeaveBalance.objects.filter(
             org=self.employee.org,
             employee=self.employee
         ).select_related('leave_type', 'employee__user').order_by('year', 'leave_type__name', 'id')
+        return annotate_leave_balance_totals(queryset)
 
 
 class LeaveRequestListView(EmployeeRequiredMixin, generics.ListAPIView):
@@ -94,7 +96,7 @@ class LeaveRequestDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
     """
     Get specific leave request by ID.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsEmployeeSelfOrManagerOrAdmin]
     serializer_class = LeaveRequestSerializer
     lookup_field = 'id'
 
@@ -102,30 +104,11 @@ class LeaveRequestDetailView(EmployeeRequiredMixin, generics.RetrieveAPIView):
         summary='Get leave request details',
         description='Retrieve specific leave request by ID'
     )
-    def get(self, request, id):
-        employee = self.employee
-        try:
-            leave_request = LeaveRequest.objects.get(id=id, org=employee.org)
-        except LeaveRequest.DoesNotExist:
-            return Response(
-                {'error': 'Leave request not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        is_self = leave_request.employee == employee
-        is_manager = leave_request.employee.manager == employee
-        is_admin = employee.role == employee.Role.ADMIN
-        if not (is_self or is_manager or is_admin):
-            return Response(
-                {'error': 'You are not authorized to view this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        serializer = LeaveRequestSerializer(leave_request)
-        return Response(serializer.data)
+    def get_queryset(self):
+        return LeaveRequest.objects.filter(org=self.employee.org)
 
 
-class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
+class LeaveRequestCreateView(AuditLogMixin, EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Create leave request.
     """
@@ -150,10 +133,7 @@ class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
                 org=org
             )
         except LeaveType.DoesNotExist:
-            return Response(
-                {'error': 'Leave type not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Leave type not found')
 
         # Compute working days
         working_days = compute_working_days(
@@ -164,10 +144,7 @@ class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
         )
 
         if working_days <= Decimal('0'):
-            return Response(
-                {'error': 'Leave request has no business days in selected range'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Leave request has no business days in selected range')
 
         # Validate no overlap with approved leave
         overlap = validate_leave_overlap(
@@ -177,10 +154,7 @@ class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
         )
 
         if overlap:
-            return Response(
-                {'error': 'Overlaps with approved leave request'},
-                status=status.HTTP_409_CONFLICT
-            )
+            raise ConflictError('Overlaps with approved leave request')
 
         # Check sufficient balance
         current_year = serializer.validated_data['start_date'].year
@@ -195,12 +169,9 @@ class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
         )
 
         if balance.balance_days < working_days:
-            return Response(
-                {
-                    'error': f'Insufficient leave balance. Available: {balance.balance_days} days, Requested: {working_days} days',
-                    'code': 'INSUFFICIENT_BALANCE'
-                },
-                status=status.HTTP_400_BAD_REQUEST
+            raise ConflictError(
+                f'Insufficient leave balance. Available: {balance.balance_days} days, Requested: {working_days} days',
+                code='INSUFFICIENT_BALANCE'
             )
 
         # Create leave request
@@ -217,9 +188,7 @@ class LeaveRequestCreateView(EmployeeRequiredMixin, generics.GenericAPIView):
         )
 
         # Create audit log
-        log_action(
-            org=org,
-            actor=employee,
+        self.log_audit(
             action='create_leave_request',
             entity_type='LeaveRequest',
             entity_id=leave_request.id,
@@ -251,38 +220,23 @@ class LeaveRequestApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)
         except LeaveRequest.DoesNotExist:
-            return Response(
-                {'error': 'Leave request not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Leave request not found')
 
         if leave_request.status != LeaveRequest.Status.PENDING:
-            return Response(
-                {'error': 'Only pending leave requests can be approved'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Only pending leave requests can be approved')
 
         try:
             leave_request = approve_leave(leave_request, manager)
         except LeaveApprovalAuthorizationError as e:
-            return Response(
-                {'error': str(e)},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise PermissionDeniedError(str(e))
         except LeaveApprovalInsufficientBalanceError as e:
-            return Response(
-                {
-                    'error': str(e),
-                    'code': 'INSUFFICIENT_BALANCE_AT_APPROVAL'
-                },
-                status=status.HTTP_409_CONFLICT
-            )
+            raise ConflictError(str(e), code='INSUFFICIENT_BALANCE_AT_APPROVAL')
 
         serializer = LeaveRequestSerializer(leave_request)
         return Response(serializer.data)
 
 
-class LeaveRequestRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
+class LeaveRequestRejectView(AuditLogMixin, EmployeeRequiredMixin, generics.GenericAPIView):
     """
     Reject leave request (manager only).
     """
@@ -303,23 +257,14 @@ class LeaveRequestRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
         try:
             leave_request = LeaveRequest.objects.get(id=id, org=manager.org)
         except LeaveRequest.DoesNotExist:
-            return Response(
-                {'error': 'Leave request not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            raise NotFoundError('Leave request not found')
 
         if leave_request.status != LeaveRequest.Status.PENDING:
-            return Response(
-                {'error': 'Only pending leave requests can be rejected'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Only pending leave requests can be rejected')
 
         # Check if manager is employee's manager
         if leave_request.employee.manager != manager:
-            return Response(
-                {'error': 'You are not authorized to reject this leave request'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise PermissionDeniedError('You are not authorized to reject this leave request')
 
         leave_request.status = LeaveRequest.Status.REJECTED
         leave_request.rejection_reason = serializer.validated_data['rejection_reason']
@@ -328,9 +273,7 @@ class LeaveRequestRejectView(EmployeeRequiredMixin, generics.GenericAPIView):
         leave_request.save(update_fields=['status', 'rejection_reason', 'decided_at', 'approver'])
 
         # Create audit log
-        log_action(
-            org=leave_request.org,
-            actor=manager,
+        self.log_audit(
             action='reject_leave_request',
             entity_type='LeaveRequest',
             entity_id=leave_request.id,

@@ -1,5 +1,5 @@
 from django.db import models
-from core.models import AbstractBaseModel, Org, EmployeeProfile, Department
+from core.models import AbstractBaseModel, EmployeeProfile, Department
 
 
 class RatingScale(AbstractBaseModel):

@@ -2,7 +2,6 @@ from rest_framework import serializers
 from decimal import Decimal
 from django.db.models import Sum
 from .models import LeaveType, LeaveBalance, LeaveRequest
-from core.serializers import EmployeeProfileSerializer
 
 
 class LeaveTypeSerializer(serializers.ModelSerializer):
@@ -28,22 +27,26 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
 
     def get_used_days(self, obj):
         """Calculate used days from approved leave requests."""
-        used = LeaveRequest.objects.filter(
-            employee=obj.employee,
-            leave_type=obj.leave_type,
-            start_date__year=obj.year,
-            status=LeaveRequest.Status.APPROVED
-        ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
+        used = getattr(obj, 'used_days_total', None)
+        if used is None:
+            used = LeaveRequest.objects.filter(
+                employee=obj.employee,
+                leave_type=obj.leave_type,
+                start_date__year=obj.year,
+                status=LeaveRequest.Status.APPROVED
+            ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return float(used)
 
     def get_pending_days(self, obj):
         """Calculate pending days from pending leave requests."""
-        pending = LeaveRequest.objects.filter(
-            employee=obj.employee,
-            leave_type=obj.leave_type,
-            start_date__year=obj.year,
-            status=LeaveRequest.Status.PENDING
-        ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
+        pending = getattr(obj, 'pending_days_total', None)
+        if pending is None:
+            pending = LeaveRequest.objects.filter(
+                employee=obj.employee,
+                leave_type=obj.leave_type,
+                start_date__year=obj.year,
+                status=LeaveRequest.Status.PENDING
+            ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return float(pending)
 
 

@@ -2,6 +2,8 @@ from rest_framework import permissions
 
 from .models import EmployeeProfile
 
+_UNSET = object()
+
 
 def get_fresh_employee_profile(user):
     """
@@ -21,6 +23,36 @@ def get_fresh_employee_profile(user):
         return None
 
 
+def get_request_employee(request):
+    """
+    Resolve and cache the current employee profile on the request object.
+
+    The same request can pass through middleware, DRF permission checks, view
+    mixins, and serializers. Caching here avoids repeating the profile lookup
+    at each layer while still fetching a fresh profile per request.
+    """
+    if request is None:
+        return None
+
+    raw_request = getattr(request, '_request', request)
+
+    cached = getattr(request, '_cached_employee_profile', _UNSET)
+    if cached is _UNSET:
+        cached = getattr(raw_request, '_cached_employee_profile', _UNSET)
+    if cached is not _UNSET:
+        return cached
+
+    user = getattr(request, 'user', None)
+    employee = get_fresh_employee_profile(user)
+
+    for target in {request, raw_request}:
+        setattr(target, '_cached_employee_profile', employee)
+        setattr(target, 'employee', employee)
+        setattr(target, 'org', employee.org if employee else None)
+
+    return employee
+
+
 class IsOrgMember(permissions.BasePermission):
     """
     Permission to check if user belongs to the same org as the object.
@@ -30,7 +62,7 @@ class IsOrgMember(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
         if not employee:
             return False
 
@@ -49,7 +81,7 @@ class IsEmployeeSelfOrManagerOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        current_employee = get_fresh_employee_profile(request.user)
+        current_employee = get_request_employee(request)
         if not current_employee:
             return False
 
@@ -88,7 +120,7 @@ class IsManagerOfEmployee(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        current_employee = get_fresh_employee_profile(request.user)
+        current_employee = get_request_employee(request)
         if not current_employee:
             return False
 
@@ -118,7 +150,7 @@ class IsManagerOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
         if not employee:
             return False
 
@@ -134,7 +166,7 @@ class IsOrgAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
         if not employee:
             return False
 
@@ -151,7 +183,7 @@ class IsITStaff(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
         if not employee:
             return False
 
@@ -171,7 +203,7 @@ class IsITStaffOrManagerOrAdmin(permissions.BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
 
-        employee = get_fresh_employee_profile(request.user)
+        employee = get_request_employee(request)
         if not employee:
             return False
 

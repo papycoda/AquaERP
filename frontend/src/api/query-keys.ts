@@ -2,6 +2,8 @@
  * React Query Keys
  */
 
+import type { PerformanceAppraisalFilters } from '../types';
+
 export const queryKeys = {
   // Auth
   currentUser: ['auth', 'me'] as const,
@@ -73,4 +75,22 @@ export const queryKeys = {
   notifications: ['notifications'] as const,
   unreadCount: ['notifications', 'unread-count'] as const,
   notificationPreferences: ['notifications', 'preferences'] as const
+};
+
+export const performanceKeys = {
+  all: ['performance'] as const,
+  ratingScales: () => [...performanceKeys.all, 'rating-scales'] as const,
+  templates: () => [...performanceKeys.all, 'templates'] as const,
+  template: (id: string) => [...performanceKeys.templates(), id] as const,
+  cycles: () => [...performanceKeys.all, 'cycles'] as const,
+  cycle: (id: string) => [...performanceKeys.cycles(), id] as const,
+  appraisals: (filters?: PerformanceAppraisalFilters) =>
+    [...performanceKeys.all, 'appraisals', filters ?? {}] as const,
+  appraisal: (id: string) => [...performanceKeys.all, 'appraisal', id] as const,
+  developmentPlans: (appraisalId: string) =>
+    [...performanceKeys.all, 'development-plans', appraisalId] as const,
+  dashboardHR: (cycleId?: string) =>
+    [...performanceKeys.all, 'dashboard', 'hr', cycleId ?? 'all'] as const,
+  dashboardManager: (cycleId?: string) =>
+    [...performanceKeys.all, 'dashboard', 'manager', cycleId ?? 'all'] as const,
 };

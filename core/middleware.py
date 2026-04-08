@@ -10,7 +10,6 @@ import logging
 import os
 import warnings
 from threading import local
-from typing import Callable
 from uuid import UUID
 
 from django.conf import settings
@@ -19,6 +18,7 @@ from django.http import HttpRequest, HttpResponse
 from django.utils.deprecation import MiddlewareMixin
 
 from .context import clear_tenant_context, set_current_org_id
+from .permissions import get_request_employee
 
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,8 @@ class TenantMiddleware(MiddlewareMixin):
         if not request.user or not request.user.is_authenticated:
             return
 
-        org_id = self._get_org_id_from_user(request.user)
+        employee = get_request_employee(request)
+        org_id = employee.org_id if employee and employee.org_id else None
         if org_id:
             set_current_org_id(org_id)
 

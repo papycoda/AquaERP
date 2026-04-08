@@ -6,7 +6,6 @@ TDD Approach: These tests verify that only superusers can access /admin/.
 from django.contrib.admin import site as default_admin_site
 from django.contrib.auth import get_user_model
 from django.test import TestCase, RequestFactory, Client
-from django.urls import reverse
 from rest_framework import status
 
 from core.admin import admin_site

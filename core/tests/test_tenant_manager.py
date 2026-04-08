@@ -4,7 +4,6 @@ Tests for TenantManager - automatic tenant-scoped queries.
 TDD Approach: These tests are written BEFORE the implementation exists.
 Run them first to verify they fail correctly, then implement core/managers.py.
 """
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -37,7 +36,6 @@ class TenantManagerTests(TestCase):
         This will fail because TenantManager doesn't exist yet.
         """
         from core.context import set_current_org_id
-        from core.managers import TenantManager
 
         # Set context to org_a
         set_current_org_id(self.org_a.id)
@@ -57,7 +55,6 @@ class TenantManagerTests(TestCase):
         This will fail because TenantManager doesn't exist yet.
         """
         from core.context import clear_tenant_context
-        from core.managers import TenantManager
 
         # Clear any existing context
         clear_tenant_context()
@@ -115,7 +112,6 @@ class TenantManagerTests(TestCase):
         Models with 'org' field should be filtered; models without should not.
         This will fail because TenantManager doesn't exist yet.
         """
-        from core.managers import TenantManager
 
         # Department has org field
         dept_manager = Department.objects

@@ -1,7 +1,7 @@
 """Tests for hr validators."""
 from django.test import TestCase
 from datetime import date
-from core.models import Assignment, EmployeeProfile, Client, Project, LegalEntity, ClientSite, Org, User
+from core.models import Assignment, EmployeeProfile, Client, Project, LegalEntity, Org, User
 from hr.validators import validate_assignment_overlap
 
 class AssignmentOverlapValidationTests(TestCase):

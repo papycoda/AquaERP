@@ -6,7 +6,6 @@ from django.core import mail
 from django.test.utils import override_settings
 from rest_framework.test import APIClient
 from core.models import Assignment, EmployeeProfile, Client, Project, LegalEntity, Org, User
-from django.urls import reverse
 from hr.models import WeeklyFlight, UserInviteToken
 from leave.models import LeaveType
 

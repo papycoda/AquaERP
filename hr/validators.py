@@ -1,5 +1,4 @@
 """Validation functions for HR module."""
-from datetime import date
 from django.db.models import Q
 from core.models import Assignment
 

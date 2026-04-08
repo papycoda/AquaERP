@@ -235,11 +235,13 @@ class EndToEndEndpointTests(APITestCase):
         login = self.client.post('/api/auth/login/', {'email': 'employee@orga.com', 'password': 'StrongPass123!'}, format='json')
         self.assertEqual(login.status_code, status.HTTP_200_OK)
         token = login.data['token']
+        self.assertNotIn('user', login.data['user']['employee_profile'])
 
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
         me = self.client.get('/api/me/')
         self.assertEqual(me.status_code, status.HTTP_200_OK)
         self.assertEqual(me.data['email'], 'employee@orga.com')
+        self.assertNotIn('user', me.data['employee_profile'])
 
         logout = self.client.post('/api/auth/logout/', {}, format='json')
         self.assertEqual(logout.status_code, status.HTTP_200_OK)
@@ -267,6 +269,7 @@ class EndToEndEndpointTests(APITestCase):
         login = self.client.post('/api/auth/login/', {'email': 'root@orga.com', 'password': 'StrongPass123!'}, format='json')
         self.assertEqual(login.status_code, status.HTTP_200_OK)
         self.assertEqual(login.data['user']['employee_profile']['role'], EmployeeProfile.Role.ADMIN)
+        self.assertNotIn('user', login.data['user']['employee_profile'])
         self.assertTrue(EmployeeProfile.objects.filter(user=superuser, role=EmployeeProfile.Role.ADMIN).exists())
 
     def test_auth_login_non_superuser_is_auto_profiled(self):
@@ -282,6 +285,7 @@ class EndToEndEndpointTests(APITestCase):
         login = self.client.post('/api/auth/login/', {'email': 'orphan@orga.com', 'password': 'StrongPass123!'}, format='json')
         self.assertEqual(login.status_code, status.HTTP_200_OK)
         self.assertEqual(login.data['user']['employee_profile']['role'], EmployeeProfile.Role.EMPLOYEE)
+        self.assertNotIn('user', login.data['user']['employee_profile'])
 
     def test_new_user_defaults_to_main_org_and_jobs_assignment(self):
         new_user = self.user_model.objects.create_user(
@@ -319,6 +323,7 @@ class EndToEndEndpointTests(APITestCase):
         me = self.client.get('/api/auth/me/')
         self.assertEqual(me.status_code, status.HTTP_200_OK)
         self.assertEqual(me.data['employee_profile']['role'], EmployeeProfile.Role.ADMIN)
+        self.assertNotIn('user', me.data['employee_profile'])
         self.assertTrue(EmployeeProfile.objects.filter(user=superuser, role=EmployeeProfile.Role.ADMIN).exists())
 
     def test_context_endpoints_org_scope_and_filters(self):
@@ -1048,7 +1053,6 @@ class AutoCreateEmployeeProfileTests(APITestCase):
         should be automatically created by the signal.
         """
         from django.contrib.auth import get_user_model
-        from core.models import EmployeeProfile
 
         User = get_user_model()
 

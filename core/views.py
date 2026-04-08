@@ -1,14 +1,16 @@
-from rest_framework import generics, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.authtoken.models import Token
-from rest_framework.throttling import AnonRateThrottle
-from drf_spectacular.utils import extend_schema
+import logging
+from datetime import timedelta
+
 from django.contrib.auth import authenticate
 from django.utils import timezone
-from datetime import datetime, timedelta
-from .models import Client, Project, ClientSite, Assignment, EmployeeProfile
+from drf_spectacular.utils import extend_schema
+from rest_framework import generics, status
+from rest_framework.authtoken.models import Token
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
+from .models import Client, Project, ClientSite, Assignment
 from .auth_provisioning import ensure_user_employee_profile
 from .serializers import (
     UserSerializer, CurrentUserSerializer, AssignmentDetailSerializer,
@@ -18,6 +20,11 @@ from .serializers import (
     ClientSiteSerializer, ClientSiteCreateUpdateSerializer,
 )
 from .permissions import IsManagerOrAdmin, get_fresh_employee_profile
+from .mixins import ManagerWriteMixin
+from .utils import parse_date_param
+from .exceptions import ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 class LoginRateThrottle(AnonRateThrottle):
@@ -39,6 +46,11 @@ class AuthLoginView(generics.GenericAPIView):
     def post(self, request):
         email = request.data.get('email')
         password = request.data.get('password')
+        logger.debug(
+            'Auth login attempt email=%r has_password=%s',
+            email,
+            bool(password),
+        )
 
         if not email or not password:
             return Response(
@@ -47,6 +59,11 @@ class AuthLoginView(generics.GenericAPIView):
             )
 
         user = authenticate(request, username=email, password=password)
+        logger.debug(
+            'Auth login result email=%r authenticated=%s',
+            email,
+            bool(user),
+        )
 
         if not user:
             return Response(
@@ -94,10 +111,7 @@ class AuthSetPasswordView(generics.GenericAPIView):
 
         invite = consume_set_password_invite(token)
         if invite is None:
-            return Response(
-                {'error': 'Invalid or expired invite token'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            raise ValidationError('Invalid or expired invite token')
 
         user = invite.user
         user.set_password(password)
@@ -186,18 +200,12 @@ class ActiveAssignmentListView(generics.ListAPIView):
         ).select_related('employee__user', 'project', 'client', 'site', 'legal_entity').order_by('id')
 
 
-class ClientListView(generics.ListCreateAPIView):
+class ClientListView(ManagerWriteMixin, generics.ListCreateAPIView):
     """
     List clients and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSerializer
-
-    def get_permissions(self):
-        base_permissions = [IsAuthenticated()]
-        if self.request.method == 'POST':
-            base_permissions.append(IsManagerOrAdmin())
-        return base_permissions
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -249,18 +257,12 @@ class ClientListView(generics.ListCreateAPIView):
         return Response(response_data, status=status.HTTP_201_CREATED)
 
 
-class ClientDetailView(generics.RetrieveUpdateAPIView):
+class ClientDetailView(ManagerWriteMixin, generics.RetrieveUpdateAPIView):
     """
     Retrieve client details and allow updates for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     lookup_field = 'id'
-
-    def get_permissions(self):
-        base_permissions = [IsAuthenticated()]
-        if self.request.method in ['PUT', 'PATCH']:
-            base_permissions.append(IsManagerOrAdmin())
-        return base_permissions
 
     def get_serializer_class(self):
         if self.request.method in ['PUT', 'PATCH']:
@@ -306,18 +308,12 @@ class ClientDetailView(generics.RetrieveUpdateAPIView):
         return self.patch(request, *args, **kwargs)
 
 
-class ProjectListView(generics.ListCreateAPIView):
+class ProjectListView(ManagerWriteMixin, generics.ListCreateAPIView):
     """
     List projects and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ProjectSerializer
-
-    def get_permissions(self):
-        base_permissions = [IsAuthenticated()]
-        if self.request.method == 'POST':
-            base_permissions.append(IsManagerOrAdmin())
-        return base_permissions
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -371,18 +367,12 @@ class ProjectListView(generics.ListCreateAPIView):
         return Response(ProjectSerializer(project).data, status=status.HTTP_201_CREATED)
 
 
-class ClientSiteListView(generics.ListCreateAPIView):
+class ClientSiteListView(ManagerWriteMixin, generics.ListCreateAPIView):
     """
     List client sites and allow create for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = ClientSiteSerializer
-
-    def get_permissions(self):
-        base_permissions = [IsAuthenticated()]
-        if self.request.method == 'POST':
-            base_permissions.append(IsManagerOrAdmin())
-        return base_permissions
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -437,18 +427,12 @@ class ClientSiteListView(generics.ListCreateAPIView):
         return Response(ClientSiteSerializer(site).data, status=status.HTTP_201_CREATED)
 
 
-class ClientSiteDetailView(generics.RetrieveUpdateAPIView):
+class ClientSiteDetailView(ManagerWriteMixin, generics.RetrieveUpdateAPIView):
     """
     Retrieve site details and allow updates for managers/admins.
     """
     permission_classes = [IsAuthenticated]
     lookup_field = 'id'
-
-    def get_permissions(self):
-        base_permissions = [IsAuthenticated()]
-        if self.request.method in ['PUT', 'PATCH']:
-            base_permissions.append(IsManagerOrAdmin())
-        return base_permissions
 
     def get_serializer_class(self):
         if self.request.method in ['PUT', 'PATCH']:
@@ -530,9 +514,8 @@ class ManagerTeamStatusView(generics.GenericAPIView):
         # Get the date to check (defaults to today)
         date_str = request.query_params.get('date')
         if date_str:
-            try:
-                target_date = datetime.strptime(date_str, '%Y-%m-%d').date()
-            except ValueError:
+            target_date = parse_date_param(date_str)
+            if target_date is None:
                 return Response(
                     {'error': 'Invalid date format. Use YYYY-MM-DD'},
                     status=status.HTTP_400_BAD_REQUEST
@@ -563,17 +546,21 @@ class ManagerTeamStatusView(generics.GenericAPIView):
 
         for employee in direct_reports:
             # Get attendance status for the day
-            from attendance.models import AttendanceEvent
             from attendance.services import get_attendance_summary
+            from attendance.models import AttendanceEvent
 
             attendance_summary = get_attendance_summary(employee.org.id, employee.id, target_date)
 
             # Determine status
             employee_status = 'ABSENT'
             if attendance_summary:
-                if attendance_summary.get('last_event_type') in ['IN', 'BREAK_START', 'BREAK_END']:
+                if attendance_summary.get('last_event_type') in {
+                    AttendanceEvent.Type.IN,
+                    AttendanceEvent.Type.BREAK_START,
+                    AttendanceEvent.Type.BREAK_END,
+                }:
                     employee_status = 'PRESENT'
-                elif attendance_summary.get('last_event_type') == 'OUT':
+                elif attendance_summary.get('last_event_type') == AttendanceEvent.Type.OUT:
                     # Clocked out - check if they worked today
                     if attendance_summary.get('minutes_worked', 0) > 0:
                         employee_status = 'PRESENT'
@@ -637,7 +624,7 @@ class ManagerTeamStatusView(generics.GenericAPIView):
                 'clocked_in_at': clocked_in_at.isoformat() if clocked_in_at else None,
                 'clocked_out_at': clocked_out_at.isoformat() if clocked_out_at else None,
                 'minutes_worked': minutes_worked,
-                'on_break': attendance_summary.get('last_event_type') == 'BREAK_START' if attendance_summary else False,
+                'on_break': attendance_summary.get('last_event_type') == AttendanceEvent.Type.BREAK_START if attendance_summary else False,
                 'has_unsubmitted_timesheet': has_unsubmitted,
                 'pending_leave_requests': pending_leave
             })

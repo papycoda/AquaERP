@@ -95,8 +95,25 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class CurrentUserEmployeeProfileSerializer(serializers.ModelSerializer):
+    user_id = serializers.UUIDField(read_only=True)
+    manager_name = serializers.CharField(source='manager.user.get_full_name', read_only=True)
+    legal_entity_name = serializers.CharField(source='primary_legal_entity.name', read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True)
+
+    class Meta:
+        model = EmployeeProfile
+        fields = [
+            'id', 'org', 'user_id', 'primary_legal_entity', 'legal_entity_name',
+            'department', 'department_name', 'manager', 'manager_name', 'role',
+            'is_it_staff', 'is_active', 'onboarding_status', 'exit_date', 'exit_reason',
+            'property_retrieved', 'property_notes', 'created_at', 'updated_at'
+        ]
+        read_only_fields = fields
+
+
 class CurrentUserSerializer(serializers.ModelSerializer):
-    employee_profile = EmployeeProfileSerializer(read_only=True)
+    employee_profile = CurrentUserEmployeeProfileSerializer(read_only=True)
 
     class Meta:
         model = User
