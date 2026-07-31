@@ -11,6 +11,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+staticfiles/
 downloads/
 eggs/
 .eggs/
@@ -203,6 +204,7 @@ marimo/_lsp/
 __marimo__/
 .pip-audit-cache/*
 frontend/.vite/*
+frontend/tsconfig.tsbuildinfo
 # Claude Code - ignore all (developer-specific configs)
 .claude/
 CLAUDE.md
@@ -223,3 +225,7 @@ output/playwright/
 # Claude-specific docs
 docs/skills-curated.md
 nul
+.codex/*
+.agents/
+docs/superpowers/plans/2026-04-03-performance-appraisal-module.md
+docs/superpowers/plans/2026-04-03-performance-appraisal-permissions-plan.md

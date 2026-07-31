@@ -1,0 +1,61 @@
+services:
+  - type: web
+    name: aquaerp-api
+    runtime: python
+    plan: free
+    branch: dev/implement-agent
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate && python manage.py seed_demo_e2e && gunicorn workops.wsgi:application --bind 0.0.0.0:$PORT
+    healthCheckPath: /health/
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aquaerp-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: CORS_ALLOWED_ORIGINS
+        value: "https://aquaerp-demo.onrender.com"
+      - key: CSRF_TRUSTED_ORIGINS
+        value: "https://aquaerp-demo.onrender.com"
+      - key: FRONTEND_BASE_URL
+        value: "https://aquaerp-demo.onrender.com"
+      - key: AUTH_TOKEN_COOKIE_SECURE
+        value: "True"
+      - key: AUTH_TOKEN_COOKIE_SAMESITE
+        value: "None"
+      - key: SESSION_COOKIE_SECURE
+        value: "True"
+      - key: CSRF_COOKIE_SECURE
+        value: "True"
+      - key: RLS_FAIL_SECURE
+        value: "True"
+      - key: TIME_ZONE
+        value: "Africa/Lagos"
+
+  - type: web
+    name: aquaerp-demo
+    runtime: static
+    plan: free
+    branch: dev/implement-agent
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: ./frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: "https://aquaerp-api.onrender.com/api"
+      - key: VITE_ENABLE_PERFORMANCE_MOCKS
+        value: "false"
+
+databases:
+  - name: aquaerp-db
+    databaseName: aquaerp
+    user: aquaerp
+    plan: free

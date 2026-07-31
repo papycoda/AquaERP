@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -35,6 +36,10 @@ from performance.serializers import (
     AppraisalRecordSummarySerializer,
     AppraisalResponseSerializer,
     DevelopmentPlanSerializer,
+    HRPerformanceDashboardSerializer,
+    LaunchReviewPeriodSerializer,
+    ManagerPerformanceDashboardSerializer,
+    PerformancePersonReviewSerializer,
     PerformanceCycleSerializer,
     PerformanceTemplateItemSerializer,
     PerformanceTemplateScopeSerializer,
@@ -43,6 +48,7 @@ from performance.serializers import (
     RatingScaleOptionSerializer,
     RatingScaleSerializer,
     ReviewerAssignmentSerializer,
+    StartReviewSerializer,
 )
 from performance.services.access import (
     OFFICIAL_REVIEWER_ROLES,
@@ -57,6 +63,7 @@ from performance.services.workflow import (
     InvalidTransitionError,
     PermissionDeniedError,
 )
+from performance.services.template_resolution import TemplateResolver
 
 
 def _actor_from_request(request) -> EmployeeProfile:
@@ -68,6 +75,104 @@ def _actor_from_request(request) -> EmployeeProfile:
 
 def _build_template_snapshot(template: PerformanceTemplate) -> dict:
     return PerformanceTemplateSerializer(template).data
+
+
+def _create_appraisal_for_employee(
+    *,
+    org,
+    employee: EmployeeProfile,
+    cycle: PerformanceCycle,
+    template: PerformanceTemplate,
+) -> tuple[AppraisalRecord, bool]:
+    manager_snapshot = employee.manager
+    appraisal, created = AppraisalRecord.objects.get_or_create(
+        org=org,
+        cycle=cycle,
+        employee=employee,
+        defaults={
+            'employee_department_snapshot': employee.department,
+            'employee_manager_snapshot': manager_snapshot,
+            'template': template,
+            'template_version': template.version,
+            'template_snapshot': _build_template_snapshot(template),
+            'status': AppraisalRecord.Status.ASSIGNED,
+        },
+    )
+
+    if not created:
+        return appraisal, False
+
+    AppraisalReviewerAssignment.objects.get_or_create(
+        org=org,
+        appraisal=appraisal,
+        reviewer=employee,
+        defaults={
+            'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.SELF,
+            'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
+            'score_weight': 1,
+            'due_date': cycle.self_review_deadline,
+        },
+    )
+
+    if manager_snapshot and manager_snapshot.id != employee.id:
+        AppraisalReviewerAssignment.objects.get_or_create(
+            org=org,
+            appraisal=appraisal,
+            reviewer=manager_snapshot,
+            defaults={
+                'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
+                'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
+                'score_weight': 1,
+                'due_date': cycle.reviewer_deadline,
+            },
+        )
+
+    return appraisal, True
+
+
+def _serialize_person_review(person: EmployeeProfile, current_review=None, last_review=None) -> dict:
+    if current_review is None:
+        action = 'start_review'
+        label = 'Start review'
+    elif current_review.status in {
+        AppraisalRecord.Status.ASSIGNED,
+        AppraisalRecord.Status.SELF_REVIEW,
+    }:
+        action = 'waiting_on_employee'
+        label = 'Waiting on employee'
+    elif current_review.status == AppraisalRecord.Status.UNDER_REVIEW:
+        action = 'continue_review'
+        label = 'Continue review'
+    elif current_review.status in {
+        AppraisalRecord.Status.READY,
+        AppraisalRecord.Status.PENDING_SIGNOFF,
+    }:
+        action = 'ready_to_publish'
+        label = 'Ready to publish'
+    elif current_review.status in {
+        AppraisalRecord.Status.PUBLISHED,
+        AppraisalRecord.Status.ACKNOWLEDGED,
+    }:
+        action = 'completed'
+        label = 'Completed'
+    else:
+        action = 'view_review'
+        label = 'View review'
+
+    return {
+        'id': person.id,
+        'name': person.user.get_full_name() or person.user.email,
+        'email': person.user.email,
+        'role': person.role,
+        'department_name': person.department.name if person.department else None,
+        'manager_name': person.manager.user.get_full_name() if person.manager else None,
+        'current_review': AppraisalRecordSummarySerializer(current_review).data
+        if current_review
+        else None,
+        'last_review': AppraisalRecordSummarySerializer(last_review).data if last_review else None,
+        'suggested_action': action,
+        'suggested_action_label': label,
+    }
 
 
 def _set_assignment_in_progress(assignment: AppraisalReviewerAssignment) -> None:
@@ -399,6 +504,145 @@ class PerformanceCycleViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return super().get_queryset().filter(org=_actor_from_request(self.request).org)
 
+    def _employees_for_population(self, actor: EmployeeProfile, population: dict) -> tuple[list[EmployeeProfile], list[dict]]:
+        queryset = EmployeeProfile.objects.select_related(
+            'user',
+            'department',
+            'manager__user',
+            'primary_legal_entity',
+        ).filter(org=actor.org, is_active=True)
+        blockers: list[dict] = []
+        mode = (population or {}).get('type') or 'all'
+
+        if mode == 'department':
+            department_id = population.get('department')
+            queryset = queryset.filter(department_id=department_id)
+        elif mode == 'legal_entity':
+            legal_entity_id = population.get('legal_entity')
+            queryset = queryset.filter(primary_legal_entity_id=legal_entity_id)
+        elif mode == 'manager_team':
+            manager_id = population.get('manager') or actor.id
+            queryset = queryset.filter(manager_id=manager_id)
+        elif mode == 'selected':
+            employee_ids = population.get('employee_ids') or []
+            queryset = queryset.filter(id__in=employee_ids)
+
+        employees = list(queryset.order_by('user__first_name', 'user__last_name'))
+        for employee in employees:
+            if not employee.manager or employee.manager_id == employee.id:
+                blockers.append({
+                    'employee': str(employee.id),
+                    'employee_name': employee.user.get_full_name() or employee.user.email,
+                    'reason': 'Missing manager',
+                })
+        return employees, blockers
+
+    @extend_schema(
+        summary='Launch review period',
+        request=LaunchReviewPeriodSerializer,
+        responses={200: dict, 201: dict, 400: dict},
+    )
+    @action(detail=False, methods=['post'], url_path='launch')
+    def launch(self, request):
+        actor = _actor_from_request(request)
+        if actor.role != EmployeeProfile.Role.ADMIN:
+            raise PermissionDenied('Only admins can launch review periods')
+
+        serializer = LaunchReviewPeriodSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = serializer.validated_data
+
+        deadline_order = [
+            payload['start_date'],
+            payload['self_review_deadline'],
+            payload['reviewer_deadline'],
+            payload['signoff_deadline'],
+            payload['lock_date'],
+        ]
+        if deadline_order != sorted(deadline_order):
+            return Response(
+                {'error': 'Review period dates must be in chronological order'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        default_template = None
+        if payload.get('default_template'):
+            default_template = PerformanceTemplate.objects.filter(
+                org=actor.org,
+                id=payload['default_template'],
+                status=PerformanceTemplate.Status.ACTIVE,
+            ).first()
+            if default_template is None:
+                return Response(
+                    {'error': 'Selected review form is not active or does not exist'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        employees, blockers = self._employees_for_population(actor, payload.get('population') or {})
+        if default_template is None:
+            active_template_exists = PerformanceTemplate.objects.filter(
+                org=actor.org,
+                status=PerformanceTemplate.Status.ACTIVE,
+            ).exists()
+            if not active_template_exists:
+                blockers.append({'reason': 'No active review form is available'})
+
+        preview = {
+            'selected_count': len(employees),
+            'blockers': blockers,
+            'preview_only': payload['preview_only'],
+        }
+        if payload['preview_only'] or blockers:
+            return Response(preview, status=status.HTTP_200_OK)
+
+        try:
+            with transaction.atomic():
+                cycle = PerformanceCycle.objects.create(
+                    org=actor.org,
+                    name=payload['name'],
+                    code=payload['code'],
+                    frequency=payload['frequency'],
+                    period_label=payload['period_label'],
+                    start_date=payload['start_date'],
+                    self_review_deadline=payload['self_review_deadline'],
+                    reviewer_deadline=payload['reviewer_deadline'],
+                    signoff_deadline=payload['signoff_deadline'],
+                    lock_date=payload['lock_date'],
+                    default_template=default_template,
+                    status=PerformanceCycle.Status.OPEN_SELF_REVIEW,
+                )
+                created_count = 0
+                existing_count = 0
+                for employee in employees:
+                    template = default_template or TemplateResolver.resolve(actor.org, employee, cycle)
+                    _appraisal, created = _create_appraisal_for_employee(
+                        org=actor.org,
+                        employee=employee,
+                        cycle=cycle,
+                        template=template,
+                    )
+                    created_count += 1 if created else 0
+                    existing_count += 0 if created else 1
+        except IntegrityError:
+            return Response(
+                {'error': 'A review period with this code already exists'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                'status': 'launched',
+                'cycle': PerformanceCycleSerializer(cycle).data,
+                'created_count': created_count,
+                'existing_count': existing_count,
+                'selected_count': len(employees),
+                'blockers': [],
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
 
 @extend_schema_view(
     list=extend_schema(summary='List appraisals'),
@@ -500,43 +744,74 @@ class AppraisalRecordViewSet(viewsets.ModelViewSet):
         employee = serializer.validated_data['employee']
         cycle = serializer.validated_data['cycle']
         template = serializer.validated_data['template']
-        manager_snapshot = employee.manager
 
         if any(item.org_id != actor.org_id for item in [employee, cycle, template]):
             raise PermissionDenied('Cross-tenant appraisal creation is not allowed')
 
-        appraisal = serializer.save(
+        serializer.instance, _created = _create_appraisal_for_employee(
             org=actor.org,
-            employee_department_snapshot=employee.department,
-            employee_manager_snapshot=manager_snapshot,
-            template_version=template.version,
-            template_snapshot=_build_template_snapshot(template),
+            employee=employee,
+            cycle=cycle,
+            template=template,
         )
 
-        AppraisalReviewerAssignment.objects.get_or_create(
-            org=actor.org,
-            appraisal=appraisal,
-            reviewer=employee,
-            defaults={
-                'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.SELF,
-                'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
-                'score_weight': 1,
-                'due_date': cycle.self_review_deadline,
-            },
-        )
+    @extend_schema(summary='Start review for one employee', request=StartReviewSerializer, responses={201: AppraisalRecordSerializer, 400: dict})
+    @action(detail=False, methods=['post'], url_path='start')
+    def start(self, request):
+        actor = _actor_from_request(request)
+        serializer = StartReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = serializer.validated_data
 
-        if manager_snapshot and manager_snapshot.id != employee.id:
-            AppraisalReviewerAssignment.objects.get_or_create(
+        employee = EmployeeProfile.objects.select_related('manager', 'department', 'user').filter(
+            org=actor.org,
+            id=payload['employee'],
+            is_active=True,
+        ).first()
+        if employee is None:
+            return Response({'error': 'Employee not found'}, status=status.HTTP_404_NOT_FOUND)
+        if actor.role == EmployeeProfile.Role.MANAGER and employee.manager_id != actor.id:
+            raise PermissionDenied('Managers can only start reviews for their direct reports')
+        if actor.role not in {EmployeeProfile.Role.MANAGER, EmployeeProfile.Role.ADMIN}:
+            raise PermissionDenied('Only managers and admins can start reviews')
+
+        cycle = PerformanceCycle.objects.filter(org=actor.org, id=payload['cycle']).first()
+        if cycle is None:
+            return Response({'error': 'Review period not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        if payload.get('template'):
+            template = PerformanceTemplate.objects.filter(
                 org=actor.org,
-                appraisal=appraisal,
-                reviewer=manager_snapshot,
-                defaults={
-                    'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
-                    'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
-                    'score_weight': 1,
-                    'due_date': cycle.reviewer_deadline,
+                id=payload['template'],
+                status=PerformanceTemplate.Status.ACTIVE,
+            ).first()
+            if template is None:
+                return Response(
+                    {'error': 'Selected review form is not active or does not exist'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            try:
+                template = TemplateResolver.resolve(actor.org, employee, cycle)
+            except ValueError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        appraisal, created = _create_appraisal_for_employee(
+            org=actor.org,
+            employee=employee,
+            cycle=cycle,
+            template=template,
+        )
+        if not created:
+            return Response(
+                {
+                    'error': 'This employee already has a review for the selected review period',
+                    'appraisal': AppraisalRecordSerializer(appraisal).data,
                 },
+                status=status.HTTP_400_BAD_REQUEST,
             )
+
+        return Response(AppraisalRecordSerializer(appraisal).data, status=status.HTTP_201_CREATED)
 
     def _get_action_payload(self, request) -> dict:
         serializer = AppraisalActionSerializer(data=request.data)
@@ -614,7 +889,7 @@ class AppraisalRecordViewSet(viewsets.ModelViewSet):
     def save_draft(self, request, pk=None):
         return self._save_draft_impl(request, pk)
 
-    @extend_schema(summary='Save appraisal draft (legacy)', request=AppraisalActionSerializer)
+    @extend_schema(exclude=True)
     @action(detail=True, methods=['post'], url_path='save_draft')
     def save_draft_legacy(self, request, pk=None):
         return self._save_draft_impl(request, pk)
@@ -880,6 +1155,8 @@ class AppraisalDevelopmentPlanListView(generics.ListCreateAPIView):
         return appraisal
 
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return DevelopmentPlan.objects.none()
         appraisal = self._get_appraisal()
         return DevelopmentPlan.objects.filter(
             org=appraisal.org,
@@ -897,10 +1174,75 @@ class AppraisalDevelopmentPlanListView(generics.ListCreateAPIView):
         serializer.save(org=actor.org, appraisal=appraisal)
 
 
+@extend_schema(tags=['Performance - People'])
+class PerformancePeopleView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = PerformancePersonReviewSerializer
+    queryset = EmployeeProfile.objects.none()
+
+    @extend_schema(responses={200: PerformancePersonReviewSerializer(many=True)})
+    def get(self, request):
+        actor = _actor_from_request(request)
+        if actor.role == EmployeeProfile.Role.MANAGER:
+            people = EmployeeProfile.objects.select_related(
+                'user',
+                'department',
+                'manager__user',
+            ).filter(org=actor.org, manager=actor, is_active=True)
+        elif actor.role == EmployeeProfile.Role.ADMIN:
+            people = EmployeeProfile.objects.select_related(
+                'user',
+                'department',
+                'manager__user',
+            ).filter(org=actor.org, is_active=True)
+        else:
+            people = EmployeeProfile.objects.none()
+
+        people = list(people.order_by('user__first_name', 'user__last_name'))
+        person_ids = [person.id for person in people]
+        reviews = list(
+            AppraisalRecord.objects.select_related(
+                'employee__user',
+                'employee_department_snapshot',
+                'cycle',
+                'template',
+            )
+            .prefetch_related('reviewer_assignments__reviewer__user')
+            .filter(org=actor.org, employee_id__in=person_ids)
+            .order_by('-cycle__start_date', '-updated_at')
+        )
+
+        current_by_employee = {}
+        last_by_employee = {}
+        active_statuses = {
+            AppraisalRecord.Status.ASSIGNED,
+            AppraisalRecord.Status.SELF_REVIEW,
+            AppraisalRecord.Status.UNDER_REVIEW,
+            AppraisalRecord.Status.READY,
+            AppraisalRecord.Status.PENDING_SIGNOFF,
+        }
+        for review in reviews:
+            last_by_employee.setdefault(review.employee_id, review)
+            if review.status in active_statuses:
+                current_by_employee.setdefault(review.employee_id, review)
+
+        data = [
+            _serialize_person_review(
+                person,
+                current_review=current_by_employee.get(person.id),
+                last_review=last_by_employee.get(person.id),
+            )
+            for person in people
+        ]
+        return Response(PerformancePersonReviewSerializer(data, many=True).data)
+
+
 @extend_schema(tags=['Performance - Reporting'])
 class HRPerformanceDashboardView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = HRPerformanceDashboardSerializer
 
+    @extend_schema(responses={200: HRPerformanceDashboardSerializer})
     def get(self, request):
         actor = _actor_from_request(request)
         if actor.role != actor.Role.ADMIN:
@@ -965,7 +1307,9 @@ class HRPerformanceDashboardView(generics.GenericAPIView):
 @extend_schema(tags=['Performance - Reporting'])
 class ManagerPerformanceDashboardView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = ManagerPerformanceDashboardSerializer
 
+    @extend_schema(responses={200: ManagerPerformanceDashboardSerializer})
     def get(self, request):
         actor = _actor_from_request(request)
         cycle_id = request.query_params.get('cycle_id')

@@ -1,6 +1,5 @@
 import type { AxiosError } from 'axios';
 import api from './client';
-import { isPerformanceMockModeEnabled, performanceMockApi } from './performanceMock';
 import type {
   ApiError,
   AppraisalDetailResponse,
@@ -11,10 +10,14 @@ import type {
   PerformanceActionResponse,
   PerformanceAppraisalFilters,
   PerformanceCycle,
+  PerformancePersonReview,
   PerformanceTemplate,
   PerformanceTemplateCreateInput,
   RatingScale,
   AppraisalRecord,
+  StartReviewInput,
+  LaunchReviewPeriodInput,
+  LaunchReviewPeriodResult,
 } from '../types';
 
 type PaginatedResponse<T> = {
@@ -32,6 +35,9 @@ export interface EndpointResult<T> {
   data: T | null;
   source: EndpointSource;
 }
+
+type PerformanceMockApi = typeof import('./performanceMock')['performanceMockApi'];
+const PERFORMANCE_MOCK_STORAGE_KEY = 'aquaerp_performance_mock';
 
 function unwrapList<T>(payload: T[] | PaginatedResponse<T>): T[] {
   return Array.isArray(payload) ? payload : payload.results;
@@ -77,12 +83,13 @@ async function fetchIfAvailable<T>(request: () => Promise<T>): Promise<EndpointR
 
 async function resolvePerformanceRequest<T>(
   request: () => Promise<T>,
-  mockRequest: () => Promise<T>,
+  mockRequest: (mockApi: PerformanceMockApi) => Promise<T>,
 ): Promise<EndpointResult<T>> {
-  if (isPerformanceMockModeEnabled()) {
+  if (import.meta.env.DEV && isPerformanceMockModeEnabled()) {
+    const { performanceMockApi } = await import('./performanceMock');
     return {
       available: true,
-      data: await mockRequest(),
+      data: await mockRequest(performanceMockApi),
       source: 'mock',
     };
   }
@@ -90,7 +97,29 @@ async function resolvePerformanceRequest<T>(
   return fetchIfAvailable(request);
 }
 
+function isPerformanceMockModeEnabled(): boolean {
+  if (!import.meta.env.DEV) {
+    return false;
+  }
+
+  const envEnabled = import.meta.env.VITE_ENABLE_PERFORMANCE_MOCKS === 'true';
+  const storageEnabled =
+    typeof window !== 'undefined' &&
+    window.localStorage.getItem(PERFORMANCE_MOCK_STORAGE_KEY) === 'true';
+
+  return envEnabled || storageEnabled;
+}
+
 export const performanceApi = {
+  people: {
+    list: async () =>
+      fetchIfAvailable(() =>
+        api
+          .get<PerformancePersonReview[] | PaginatedResponse<PerformancePersonReview>>('/performance/people/')
+          .then((response) => unwrapList(response.data)),
+      ),
+  },
+
   ratingScales: {
     list: async () =>
       resolvePerformanceRequest(
@@ -98,7 +127,7 @@ export const performanceApi = {
         api
           .get<RatingScale[] | PaginatedResponse<RatingScale>>('/performance/rating-scales/')
           .then((response) => unwrapList(response.data)),
-        () => performanceMockApi.ratingScales.list(),
+        (mockApi) => mockApi.ratingScales.list(),
       ),
   },
 
@@ -109,19 +138,19 @@ export const performanceApi = {
         api
           .get<PerformanceTemplate[] | PaginatedResponse<PerformanceTemplate>>('/performance/templates/')
           .then((response) => unwrapList(response.data)),
-        () => performanceMockApi.templates.list(),
+        (mockApi) => mockApi.templates.list(),
       ),
 
     get: async (id: string) =>
       resolvePerformanceRequest(
         () => api.get<PerformanceTemplate>(`/performance/templates/${id}/`).then((response) => response.data),
-        () => performanceMockApi.templates.get(id),
+        (mockApi) => mockApi.templates.get(id),
       ),
 
     create: async (payload: PerformanceTemplateCreateInput) =>
       resolvePerformanceRequest(
         () => api.post<PerformanceTemplate>('/performance/templates/', payload).then((response) => response.data),
-        () => performanceMockApi.templates.create(payload),
+        (mockApi) => mockApi.templates.create(payload),
       ),
 
     clone: async (id: string) =>
@@ -130,7 +159,7 @@ export const performanceApi = {
         api
           .post<PerformanceTemplate>(`/performance/templates/${id}/clone/`, {})
           .then((response) => response.data),
-        () => performanceMockApi.templates.clone(id),
+        (mockApi) => mockApi.templates.clone(id),
       ),
 
     activate: async (id: string) =>
@@ -139,7 +168,7 @@ export const performanceApi = {
         api
           .post<PerformanceActionResponse>(`/performance/templates/${id}/activate/`, {})
           .then((response) => response.data),
-        () => performanceMockApi.templates.activate(id),
+        (mockApi) => mockApi.templates.activate(id),
       ),
   },
 
@@ -150,13 +179,18 @@ export const performanceApi = {
         api
           .get<PerformanceCycle[] | PaginatedResponse<PerformanceCycle>>('/performance/cycles/')
           .then((response) => unwrapList(response.data)),
-        () => performanceMockApi.cycles.list(),
+        (mockApi) => mockApi.cycles.list(),
       ),
 
     get: async (id: string) =>
       resolvePerformanceRequest(
         () => api.get<PerformanceCycle>(`/performance/cycles/${id}/`).then((response) => response.data),
-        () => performanceMockApi.cycles.get(id),
+        (mockApi) => mockApi.cycles.get(id),
+      ),
+
+    launch: async (payload: LaunchReviewPeriodInput) =>
+      fetchIfAvailable(() =>
+        api.post<LaunchReviewPeriodResult>('/performance/cycles/launch/', payload).then((response) => response.data),
       ),
   },
 
@@ -175,13 +209,18 @@ export const performanceApi = {
             })}`,
           )
           .then((response) => unwrapList(response.data)),
-        () => performanceMockApi.appraisals.list(filters),
+        (mockApi) => mockApi.appraisals.list(filters),
       ),
 
     get: async (id: string) =>
       resolvePerformanceRequest(
         () => api.get<AppraisalDetailResponse>(`/performance/appraisals/${id}/`).then((response) => response.data),
-        () => performanceMockApi.appraisals.get(id),
+        (mockApi) => mockApi.appraisals.get(id),
+      ),
+
+    start: async (payload: StartReviewInput) =>
+      fetchIfAvailable(() =>
+        api.post<AppraisalRecord>('/performance/appraisals/start/', payload).then((response) => response.data),
       ),
 
     saveDraft: async (id: string, responses: AppraisalDraftResponseInput[]) =>
@@ -190,7 +229,7 @@ export const performanceApi = {
         api
           .post<PerformanceActionResponse>(`/performance/appraisals/${id}/save-draft/`, { responses })
           .then((response) => response.data),
-        () => performanceMockApi.appraisals.saveDraft(id, responses),
+        (mockApi) => mockApi.appraisals.saveDraft(id, responses),
       ),
 
     submitSelf: async (id: string, responses: AppraisalDraftResponseInput[]) =>
@@ -199,7 +238,7 @@ export const performanceApi = {
         api
           .post<PerformanceActionResponse>(`/performance/appraisals/${id}/submit-self/`, { responses })
           .then((response) => response.data),
-        () => performanceMockApi.appraisals.submitSelf(id, responses),
+        (mockApi) => mockApi.appraisals.submitSelf(id, responses),
       ),
 
     submitPrimary: async (id: string, responses: AppraisalDraftResponseInput[]) =>
@@ -208,7 +247,7 @@ export const performanceApi = {
         api
           .post<PerformanceActionResponse>(`/performance/appraisals/${id}/submit-primary/`, { responses })
           .then((response) => response.data),
-        () => performanceMockApi.appraisals.submitPrimary(id, responses),
+        (mockApi) => mockApi.appraisals.submitPrimary(id, responses),
       ),
 
     publish: async (id: string, note?: string) =>
@@ -220,7 +259,7 @@ export const performanceApi = {
             note ? { note } : {},
           )
           .then((response) => response.data),
-        () => performanceMockApi.appraisals.publish(id, note),
+        (mockApi) => mockApi.appraisals.publish(id, note),
       ),
 
     acknowledge: async (id: string, comment?: string) =>
@@ -232,7 +271,7 @@ export const performanceApi = {
             comment ? { comment } : {},
           )
           .then((response) => response.data),
-        () => performanceMockApi.appraisals.acknowledge(id, comment),
+        (mockApi) => mockApi.appraisals.acknowledge(id, comment),
       ),
   },
 
@@ -245,7 +284,7 @@ export const performanceApi = {
             `/performance/appraisals/${appraisalId}/development-plans/`,
           )
           .then((response) => unwrapList(response.data)),
-        () => performanceMockApi.developmentPlans.list(appraisalId),
+        (mockApi) => mockApi.developmentPlans.list(appraisalId),
       ),
 
     update: async (
@@ -257,7 +296,7 @@ export const performanceApi = {
         api
           .patch<DevelopmentPlan>(`/performance/development-plans/${id}/`, patch)
           .then((response) => response.data),
-        () => performanceMockApi.developmentPlans.update(id, patch),
+        (mockApi) => mockApi.developmentPlans.update(id, patch),
       ),
   },
 
@@ -270,7 +309,7 @@ export const performanceApi = {
             `/performance/dashboard/hr/${buildQuery({ cycle_id: cycleId })}`,
           )
           .then((response) => response.data),
-        () => performanceMockApi.dashboard.hr(cycleId),
+        (mockApi) => mockApi.dashboard.hr(cycleId),
       ),
 
     manager: async (cycleId?: string) =>
@@ -281,7 +320,7 @@ export const performanceApi = {
             `/performance/dashboard/managers/${buildQuery({ cycle_id: cycleId })}`,
           )
           .then((response) => response.data),
-        () => performanceMockApi.dashboard.manager(cycleId),
+        (mockApi) => mockApi.dashboard.manager(cycleId),
       ),
   },
 };

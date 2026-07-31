@@ -6,7 +6,7 @@ interface PerformanceModeBannerProps {
 }
 
 export function PerformanceModeBanner({ source }: PerformanceModeBannerProps) {
-  if (source !== 'mock') {
+  if (!import.meta.env.DEV || source !== 'mock') {
     return null;
   }
 

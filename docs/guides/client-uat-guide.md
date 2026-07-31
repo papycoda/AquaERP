@@ -80,13 +80,9 @@ Routes exercised:
 - `/app/hr/people`
 - `/app/hr/leave/requests`
 - `/app/hr/leave/balances`
-- `/app/hr/leave/policies`
 - `/app/hr/work/clients`
-- `/app/hr/work/projects`
 - `/app/hr/work/assignments`
 - `/app/hr/holidays`
-- `/app/hr/settings`
-- `/app/hr/reports`
 - `/app/hr/weekly-report`
 - `/app/hr/approvals`
 - `/app/hr/performance`
@@ -165,7 +161,19 @@ For client pilot testing, focus first on these flows:
 1. Employee daily use: dashboard, clock, timesheet, leave
 2. Manager operational approval: timesheets, leave, exceptions
 3. Performance lifecycle: self-review, manager review, admin publish, employee acknowledgement
-4. HR/admin navigation: people, assignments, reports, approvals, holidays, performance admin
+4. HR/admin navigation: people, assignments, weekly report, approvals, holidays, performance admin
+
+## Guided Demo Scope
+
+The guided client demo build intentionally keeps unfinished HR surfaces out of the
+client path. Direct visits to these routes should redirect to stable demo pages:
+
+- `/app/hr/leave/policies`
+- `/app/hr/work/projects`
+- `/app/hr/settings`
+- `/app/hr/reports`
+
+Use `docs/guides/client-demo-script.md` for the current guided walkthrough.
 
 ## Known Low-Risk Issue
 

@@ -32,13 +32,9 @@ const ManagerTeamPageLazy = lazy(() => import('./pages/manager').then(m => ({ de
 const HRPeoplePageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRPeoplePage })));
 const HRLeaveRequestsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeaveRequestsPage })));
 const HRLeaveBalancesPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeaveBalancesPage })));
-const HRLeavePoliciesPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRLeavePoliciesPage })));
 const HRWorkClientsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkClientsPage })));
-const HRWorkProjectsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkProjectsPage })));
 const HRWorkAssignmentsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWorkAssignmentsPage })));
 const HRHolidaysPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRHolidaysPage })));
-const HRSettingsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRSettingsPage })));
-const HRReportsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRReportsPage })));
 const HRWeeklyReportPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRWeeklyReportPage })));
 const HRUserApprovalsPageLazy = lazy(() => import('./pages/hr').then(m => ({ default: m.HRUserApprovalsPage })));
 const EmployeePerformanceListPageLazy = lazy(() => import('./pages/performance').then(m => ({ default: m.EmployeePerformanceListPage })));
@@ -232,13 +228,7 @@ function App() {
                 />
                 <Route
                   path="hr/leave/policies"
-                  element={
-                    <HRRoute>
-                      <Suspense fallback={<PageLoader />}>
-                        <HRLeavePoliciesPageLazy />
-                      </Suspense>
-                    </HRRoute>
-                  }
+                  element={<Navigate to="/app/hr/leave/requests" replace />}
                 />
                 <Route
                   path="hr/work/clients"
@@ -252,13 +242,7 @@ function App() {
                 />
                 <Route
                   path="hr/work/projects"
-                  element={
-                    <HRRoute>
-                      <Suspense fallback={<PageLoader />}>
-                        <HRWorkProjectsPageLazy />
-                      </Suspense>
-                    </HRRoute>
-                  }
+                  element={<Navigate to="/app/hr/work/clients" replace />}
                 />
                 <Route
                   path="hr/work/assignments"
@@ -282,23 +266,11 @@ function App() {
                 />
                 <Route
                   path="hr/settings"
-                  element={
-                    <HRRoute>
-                      <Suspense fallback={<PageLoader />}>
-                        <HRSettingsPageLazy />
-                      </Suspense>
-                    </HRRoute>
-                  }
+                  element={<Navigate to="/app/hr" replace />}
                 />
                 <Route
                   path="hr/reports"
-                  element={
-                    <HRRoute>
-                      <Suspense fallback={<PageLoader />}>
-                        <HRReportsPageLazy />
-                      </Suspense>
-                    </HRRoute>
-                  }
+                  element={<Navigate to="/app/hr/weekly-report" replace />}
                 />
                 <Route
                   path="hr/weekly-report"

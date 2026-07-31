@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
 
@@ -25,8 +27,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = 'test' in sys.argv
 
 # Quick-start development settings - unsuitable for production.
-SECRET_KEY = os.environ.get("SECRET_KEY") or get_random_secret_key()
 DEBUG = env_bool("DEBUG", True)
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
+if not SECRET_KEY:
+    if DEBUG or TESTING:
+        SECRET_KEY = get_random_secret_key()
+    else:
+        raise ImproperlyConfigured("SECRET_KEY must be set when DEBUG=False.")
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,tama-parallelepipedic-patchouly.ngrok-free.dev")
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
@@ -76,6 +83,7 @@ TENANT_SKIP_PATHS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -107,7 +115,12 @@ TEMPLATES = [
 WSGI_APPLICATION = 'workops.wsgi.application'
 
 # Database
-if env_bool("USE_SQLITE", False):
+database_url = os.environ.get("DATABASE_URL")
+if database_url:
+    DATABASES = {
+        "default": dj_database_url.parse(database_url, conn_max_age=600, ssl_require=not DEBUG)
+    }
+elif env_bool("USE_SQLITE", False):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
@@ -154,18 +167,19 @@ USE_TZ = True
 
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 # CORS / CSRF
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOWED_ORIGINS = env_list(
-    "CORS_ALLOWED_ORIGINS",
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
-)
-CSRF_TRUSTED_ORIGINS = env_list(
-    "CSRF_TRUSTED_ORIGINS",
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
-)
 
 # Security headers and HTTPS settings
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -184,6 +198,14 @@ CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", secure_defaults_enabled)
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = env_bool("CSRF_COOKIE_HTTPONLY", False)
 
+AUTH_TOKEN_COOKIE_NAME = os.environ.get("AUTH_TOKEN_COOKIE_NAME", "aquaerp_auth_token")
+AUTH_TOKEN_COOKIE_SECURE = env_bool("AUTH_TOKEN_COOKIE_SECURE", secure_defaults_enabled)
+AUTH_TOKEN_COOKIE_SAMESITE = os.environ.get(
+    "AUTH_TOKEN_COOKIE_SAMESITE",
+    "Lax" if DEBUG or TESTING else "Strict",
+)
+AUTH_TOKEN_COOKIE_AGE = int(os.environ.get("AUTH_TOKEN_COOKIE_AGE", str(60 * 60 * 24 * 14)))
+
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
@@ -194,7 +216,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Django REST Framework settings
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
+        'core.authentication.CookieTokenAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
@@ -218,6 +240,33 @@ SPECTACULAR_SETTINGS = {
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
     'SCHEMA_PATH_PREFIX': '/api',
+    'ENUM_NAME_OVERRIDES': {
+        'EmployeeRoleEnum': 'core.models.EmployeeProfile.Role',
+        'EmployeeOnboardingStatusEnum': 'core.models.EmployeeProfile.OnboardingStatus',
+        'AssignmentPolicyEnum': 'core.models.Assignment.Policy',
+        'AttendanceEventTypeEnum': 'attendance.models.AttendanceEvent.Type',
+        'AttendanceEventStatusEnum': 'attendance.models.AttendanceEvent.Status',
+        'TimesheetStatusEnum': 'timesheets.models.Timesheet.Status',
+        'ExceptionSeverityEnum': 'exceptions.models.ExceptionFlag.Severity',
+        'ExceptionStatusEnum': 'exceptions.models.ExceptionFlag.Status',
+        'ExceptionEntityTypeEnum': 'exceptions.models.ExceptionFlag.EntityType',
+        'LeaveRequestStatusEnum': 'leave.models.LeaveRequest.Status',
+        'NotificationTypeEnum': 'notifications.models.Notification.Type',
+        'UserProvisioningStatusEnum': 'hr.models.UserProvisioning.Status',
+        'InviteTokenPurposeEnum': 'hr.models.UserInviteToken.Purpose',
+        'PerformanceTemplateStatusEnum': 'performance.models.PerformanceTemplate.Status',
+        'PerformanceSectionTypeEnum': 'performance.models.PerformanceTemplateSection.SectionType',
+        'PerformanceItemTypeEnum': 'performance.models.PerformanceTemplateItem.ItemType',
+        'PerformanceCycleStatusEnum': 'performance.models.PerformanceCycle.Status',
+        'AppraisalRecordStatusEnum': 'performance.models.AppraisalRecord.Status',
+        'ReviewerRoleEnum': 'performance.models.AppraisalReviewerAssignment.ReviewerRole',
+        'ReviewerContributionModeEnum': 'performance.models.AppraisalReviewerAssignment.ContributionMode',
+        'ReviewerAssignmentStatusEnum': 'performance.models.AppraisalReviewerAssignment.Status',
+        'AppraisalScoreContextEnum': 'performance.models.AppraisalSectionScore.ScoreContext',
+        'AppraisalSignoffRoleEnum': 'performance.models.AppraisalSignoff.SignoffRole',
+        'AppraisalSignoffActionEnum': 'performance.models.AppraisalSignoff.Action',
+        'DevelopmentPlanStatusEnum': 'performance.models.DevelopmentPlan.Status',
+    },
 }
 
 # Email / Invite configuration

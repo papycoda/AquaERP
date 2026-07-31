@@ -2,16 +2,18 @@
  * PERFORMANCE MODULE MOCK DATA API
  *
  * This file provides mock data for the performance module to enable frontend development
- * without a running backend. It is ONLY used when:
+ * without a running backend. It is dynamically loaded only in Vite development when:
  *   - VITE_ENABLE_PERFORMANCE_MOCKS=true environment variable is set, OR
  *   - localStorage key 'aquaerp_performance_mock' is set to 'true'
  *
  * DO NOT import this file directly in production code paths.
+ * Production builds always ignore this mock mode, including the localStorage flag.
  * All mock data is accessed through performance.ts, which handles the mock mode check.
  *
  * To enable mock mode:
  *   1. Set VITE_ENABLE_PERFORMANCE_MOCKS=true in .env.local, OR
- *   2. Run in browser console: localStorage.setItem('aquaerp_performance_mock', 'true')
+ *   2. In development only, run in browser console:
+ *      localStorage.setItem('aquaerp_performance_mock', 'true')
  *
  * @see frontend/src/api/performance.ts for the main API that uses this mock
  */
@@ -48,6 +50,7 @@ type MockState = {
 };
 
 const MOCK_STORAGE_PREFIX = 'aquaerp_performance_mock_state_v1';
+const PERFORMANCE_MOCK_STORAGE_KEY = 'aquaerp_performance_mock';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -71,11 +74,15 @@ function mockKey(user: StoredUser | null): string {
 }
 
 export function isPerformanceMockModeEnabled(): boolean {
+  if (!import.meta.env.DEV) {
+    return false;
+  }
+
   const envEnabled = import.meta.env.VITE_ENABLE_PERFORMANCE_MOCKS === 'true';
   if (typeof window === 'undefined') {
     return envEnabled;
   }
-  return envEnabled || window.localStorage.getItem('aquaerp_performance_mock') === 'true';
+  return envEnabled || window.localStorage.getItem(PERFORMANCE_MOCK_STORAGE_KEY) === 'true';
 }
 
 function buildRatingScales(): RatingScale[] {
