@@ -37,10 +37,8 @@ services:
       - key: TIME_ZONE
         value: "Africa/Lagos"
 
-  - type: web
+  - type: static
     name: aquaerp-demo
-    runtime: static
-    plan: free
     branch: dev/implement-agent
     buildCommand: cd frontend && npm ci && npm run build
     staticPublishPath: ./frontend/dist
