@@ -2,7 +2,7 @@
  * Clock Page - Attendance Events
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   useAttendanceDay,
   useActiveAssignments,
@@ -63,7 +63,7 @@ export function ClockPage() {
   const deviceId = useDeviceId();
   const { capture: captureGps, isCapturing } = useGeolocation();
 
-  const assignmentsArray = Array.isArray(assignments) ? assignments : [];
+  const assignmentsArray = useMemo(() => (Array.isArray(assignments) ? assignments : []), [assignments]);
   const lastUsedAssignment = localStorage.getItem('last_used_assignment_id');
   // Only use lastUsedAssignment if it exists in current assignments
   const validDefaultAssignment = assignmentsArray.find(a => a.id === lastUsedAssignment)?.id || assignmentsArray[0]?.id || '';

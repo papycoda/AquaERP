@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ProtectedRoute } from './ProtectedRoute';
 
-const TOKEN_KEY = 'aquaerp_auth_token';
 const USER_KEY = 'aquaerp_user';
 
 function renderProtectedRoute(allowedRoles?: Array<'EMPLOYEE' | 'MANAGER' | 'ADMIN'>) {
@@ -38,7 +37,6 @@ describe('ProtectedRoute', () => {
   });
 
   it('redirects authenticated users without required role', () => {
-    localStorage.setItem(TOKEN_KEY, 'test-token');
     localStorage.setItem(
       USER_KEY,
       JSON.stringify({
@@ -59,7 +57,6 @@ describe('ProtectedRoute', () => {
   });
 
   it('allows authenticated users with required role', () => {
-    localStorage.setItem(TOKEN_KEY, 'test-token');
     localStorage.setItem(
       USER_KEY,
       JSON.stringify({

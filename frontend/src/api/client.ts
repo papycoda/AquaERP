@@ -3,7 +3,7 @@
  */
 
 import axios, { type AxiosError } from 'axios';
-import { clearAuth, getToken } from '../utils/auth';
+import { clearAuth } from '../utils/auth';
 import type { ApiError } from '../types';
 
 const envBaseURL = import.meta.env.VITE_API_BASE_URL?.trim();
@@ -18,22 +18,11 @@ const baseURL = envBaseURL
 
 export const api = axios.create({
   baseURL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json'
   }
 });
-
-// Request interceptor - add auth token
-api.interceptors.request.use(
-  (config) => {
-    const token = getToken();
-    if (token) {
-      config.headers.Authorization = `Token ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
 
 // Response interceptor - handle common errors
 api.interceptors.response.use(

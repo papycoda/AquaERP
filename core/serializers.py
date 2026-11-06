@@ -7,6 +7,18 @@ from .models import Org, LegalEntity, Department, User, EmployeeProfile, Client,
 from .permissions import get_fresh_employee_profile
 
 
+class EmptySerializer(serializers.Serializer):
+    """Serializer for endpoints without a request body."""
+
+
+class MessageResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+
+
+class ErrorResponseSerializer(serializers.Serializer):
+    error = serializers.CharField()
+
+
 class OrgSerializer(serializers.ModelSerializer):
     class Meta:
         model = Org
@@ -75,6 +87,33 @@ class SetPasswordSerializer(serializers.Serializer):
             raise serializers.ValidationError({'password': list(exc.messages)})
 
         return attrs
+
+
+class TeamMemberStatusSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    name = serializers.CharField()
+    avatar_url = serializers.CharField(allow_null=True)
+    status = serializers.CharField()
+    clocked_in_at = serializers.DateTimeField(allow_null=True)
+    clocked_out_at = serializers.DateTimeField(allow_null=True)
+    minutes_worked = serializers.IntegerField()
+    on_break = serializers.BooleanField()
+    has_unsubmitted_timesheet = serializers.BooleanField()
+    pending_leave_requests = serializers.IntegerField()
+
+
+class TeamStatusSummarySerializer(serializers.Serializer):
+    total_team_members = serializers.IntegerField()
+    present_today = serializers.IntegerField()
+    absent_today = serializers.IntegerField()
+    on_leave = serializers.IntegerField()
+    unsubmitted_timesheets = serializers.IntegerField()
+
+
+class ManagerTeamStatusSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    team_members = TeamMemberStatusSerializer(many=True)
+    summary = TeamStatusSummarySerializer()
 
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):

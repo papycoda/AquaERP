@@ -25,7 +25,7 @@ describe('offlineQueue', () => {
 
   it('stores and returns valid queued events', () => {
     const event = queueEvent({
-      assignment_id: '11111111-1111-1111-1111-111111111111',
+      assignment_id: '11111111-1111-4111-8111-111111111111',
       type: 'IN',
       device_id: 'dev-1'
     });
@@ -55,9 +55,9 @@ describe('offlineQueue', () => {
   it('marks events at retry limit as exhausted', () => {
     expect(
       isRetryLimitReached({
-        id: '11111111-1111-1111-1111-111111111111',
+      id: '11111111-1111-4111-8111-111111111111',
         payload: {
-          assignment_id: '11111111-1111-1111-1111-111111111111',
+          assignment_id: '11111111-1111-4111-8111-111111111111',
           type: 'OUT',
           device_id: 'dev-1'
         },

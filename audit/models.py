@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from core.models import Org, EmployeeProfile
+from core.managers import TenantManager
 
 
 class AuditLog(models.Model):
@@ -17,6 +18,9 @@ class AuditLog(models.Model):
     after = models.JSONField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         actor_name = self.actor.user.get_full_name() if self.actor else 'System'

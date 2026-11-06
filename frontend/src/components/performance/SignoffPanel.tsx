@@ -33,6 +33,12 @@ export function SignoffPanel({
     setComment('');
   };
 
+  const signoffRoleLabel = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/^\w/, (character: string) => character.toUpperCase());
+
   return (
     <Card title="Sign-off" subtitle="Recorded approvals, acknowledgements, and change requests">
       {signoffs.length ? (
@@ -45,7 +51,7 @@ export function SignoffPanel({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="font-medium text-slate-900">
-                    {signoff.signoff_role.replace('_', ' ')}
+                    {signoffRoleLabel(signoff.signoff_role)}
                   </p>
                   <p className="text-sm text-slate-500">
                     {signoff.actor_name || 'Unknown actor'} on {formatDateTime(signoff.acted_at)}
@@ -69,7 +75,7 @@ export function SignoffPanel({
         <div className="mt-5 rounded-2xl border border-teal-100 bg-teal-50 p-4">
           <p className="text-sm font-semibold text-teal-900">Acknowledge review</p>
           <p className="mt-1 text-sm text-teal-800">
-            Add an optional comment before confirming that you have seen this appraisal.
+            Add an optional comment before confirming that you have seen this review.
           </p>
           <div className="mt-4 space-y-3">
             <Textarea
@@ -79,7 +85,7 @@ export function SignoffPanel({
               placeholder="Optional acknowledgement note"
             />
             <Button onClick={handleAcknowledge} isLoading={isAcknowledging}>
-              Acknowledge Appraisal
+              Acknowledge review
             </Button>
           </div>
         </div>

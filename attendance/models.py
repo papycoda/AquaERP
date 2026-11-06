@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from core.models import Org, EmployeeProfile, Assignment
+from core.managers import TenantManager
 
 
 class AttendanceEvent(models.Model):
@@ -35,6 +36,9 @@ class AttendanceEvent(models.Model):
     user_agent = models.TextField(null=True, blank=True)
 
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OK)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.get_type_display()} - {self.server_ts}"

@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.conf import settings
 from core.models import Org, EmployeeProfile
+from core.managers import TenantManager
 
 
 class Notification(models.Model):
@@ -36,6 +37,9 @@ class Notification(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def mark_as_read(self):
         from django.utils import timezone
@@ -87,6 +91,9 @@ class NotificationPreference(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"Preferences for {self.employee.user.get_full_name()}"

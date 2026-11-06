@@ -5,7 +5,15 @@ from drf_spectacular.utils import extend_schema
 from django.utils import timezone
 from django.core.exceptions import ObjectDoesNotExist
 from .models import Notification
-from .serializers import NotificationSerializer, NotificationPreferenceSerializer, MarkReadSerializer
+from .serializers import (
+    MarkAllReadResponseSerializer,
+    MarkReadResponseSerializer,
+    MarkReadSerializer,
+    NotificationListResponseSerializer,
+    NotificationPreferenceSerializer,
+    NotificationSerializer,
+    UnreadCountSerializer,
+)
 from .services import get_or_create_preferences
 
 
@@ -20,10 +28,12 @@ def get_employee_profile(user):
 class NotificationListView(generics.GenericAPIView):
     """Get list of notifications for the current user."""
     permission_classes = [IsAuthenticated]
+    serializer_class = NotificationSerializer
 
     @extend_schema(
         summary='Get notifications',
-        description='Get list of notifications for the current user, most recent first'
+        description='Get list of notifications for the current user, most recent first',
+        responses={200: NotificationListResponseSerializer},
     )
     def get(self, request):
         employee = get_employee_profile(request.user)
@@ -48,10 +58,12 @@ class NotificationListView(generics.GenericAPIView):
 class UnreadCountView(generics.GenericAPIView):
     """Get count of unread notifications."""
     permission_classes = [IsAuthenticated]
+    serializer_class = NotificationSerializer
 
     @extend_schema(
         summary='Get unread count',
-        description='Get count of unread notifications for the current user'
+        description='Get count of unread notifications for the current user',
+        responses={200: UnreadCountSerializer},
     )
     def get(self, request):
         employee = get_employee_profile(request.user)
@@ -74,7 +86,9 @@ class MarkReadView(generics.GenericAPIView):
 
     @extend_schema(
         summary='Mark notification as read',
-        description='Mark a specific notification as read'
+        description='Mark a specific notification as read',
+        request=MarkReadSerializer,
+        responses={200: MarkReadResponseSerializer},
     )
     def post(self, request):
         employee = get_employee_profile(request.user)
@@ -102,10 +116,13 @@ class MarkReadView(generics.GenericAPIView):
 class MarkAllReadView(generics.GenericAPIView):
     """Mark all notifications as read."""
     permission_classes = [IsAuthenticated]
+    serializer_class = NotificationSerializer
 
     @extend_schema(
         summary='Mark all as read',
-        description='Mark all notifications for the current user as read'
+        description='Mark all notifications for the current user as read',
+        request=None,
+        responses={200: MarkAllReadResponseSerializer},
     )
     def post(self, request):
         employee = get_employee_profile(request.user)
@@ -127,10 +144,12 @@ class MarkAllReadView(generics.GenericAPIView):
 class NotificationPreferencesView(generics.GenericAPIView):
     """Get or update notification preferences for the current user."""
     permission_classes = [IsAuthenticated]
+    serializer_class = NotificationPreferenceSerializer
 
     @extend_schema(
         summary='Get notification preferences',
-        description='Get notification preferences for the current user'
+        description='Get notification preferences for the current user',
+        responses={200: NotificationPreferenceSerializer},
     )
     def get(self, request):
         employee = get_employee_profile(request.user)
@@ -143,7 +162,9 @@ class NotificationPreferencesView(generics.GenericAPIView):
 
     @extend_schema(
         summary='Update notification preferences',
-        description='Update notification preferences for the current user'
+        description='Update notification preferences for the current user',
+        request=NotificationPreferenceSerializer,
+        responses={200: NotificationPreferenceSerializer},
     )
     def put(self, request):
         employee = get_employee_profile(request.user)

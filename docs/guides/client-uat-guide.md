@@ -105,13 +105,16 @@ Important note:
 
 Local verification uses deterministic demo accounts created by:
 
+- Set `AQUAERP_DEMO_PASSWORD` to a unique secret of at least 16 characters in the environment before seeding. Do not commit or print it.
 - `python manage.py seed_demo_e2e`
 
 Accounts:
 
-- Employee: `employee@demo.aquaerp.local` / `StrongPass123!`
-- Manager: `manager@demo.aquaerp.local` / `StrongPass123!`
-- Admin: `admin@demo.aquaerp.local` / `StrongPass123!`
+- Employee: `employee@demo.aquaerp.local`
+- Manager: `manager@demo.aquaerp.local`
+- Admin: `admin@demo.aquaerp.local`
+
+All three accounts use the secret supplied through `AQUAERP_DEMO_PASSWORD` when seeding.
 
 Seeded tenant data:
 

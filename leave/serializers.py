@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from decimal import Decimal
 from django.db.models import Sum
 from .models import LeaveType, LeaveBalance, LeaveRequest
@@ -25,6 +26,7 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id']
 
+    @extend_schema_field(serializers.FloatField())
     def get_used_days(self, obj):
         """Calculate used days from approved leave requests."""
         used = getattr(obj, 'used_days_total', None)
@@ -37,6 +39,7 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
             ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return float(used)
 
+    @extend_schema_field(serializers.FloatField())
     def get_pending_days(self, obj):
         """Calculate pending days from pending leave requests."""
         pending = getattr(obj, 'pending_days_total', None)

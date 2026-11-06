@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.utils import timezone
 from core.models import Org, EmployeeProfile
+from core.managers import TenantManager
 
 
 class ExceptionFlag(models.Model):
@@ -50,6 +51,9 @@ class ExceptionFlag(models.Model):
         blank=True,
         related_name='resolved_exceptions'
     )
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def is_stale(self, days_threshold=30):
         """Check if exception is stale (older than threshold days)."""

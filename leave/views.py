@@ -5,7 +5,13 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from decimal import Decimal
 from django.utils import timezone
 from .models import LeaveType, LeaveBalance, LeaveRequest
-from .serializers import LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer, LeaveRequestCreateSerializer
+from .serializers import (
+    LeaveTypeSerializer,
+    LeaveBalanceSerializer,
+    LeaveRequestSerializer,
+    LeaveRequestCreateSerializer,
+    LeaveRequestRejectSerializer,
+)
 from .services import (
     annotate_leave_balance_totals,
     compute_working_days,
@@ -17,6 +23,7 @@ from .services import (
 from core.permissions import IsManagerOrAdmin, IsEmployeeSelfOrManagerOrAdmin
 from core.mixins import EmployeeRequiredMixin, AuditLogMixin
 from core.exceptions import ValidationError, NotFoundError, PermissionDeniedError, ConflictError
+from core.serializers import EmptySerializer
 
 
 class LeaveTypeListView(EmployeeRequiredMixin, generics.ListAPIView):
@@ -32,6 +39,8 @@ class LeaveTypeListView(EmployeeRequiredMixin, generics.ListAPIView):
         description='Retrieve all leave types for the organization'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveType.objects.none()
         return LeaveType.objects.filter(org=self.employee.org).order_by('name', 'id')
 
 
@@ -48,6 +57,8 @@ class LeaveBalanceListView(EmployeeRequiredMixin, generics.ListAPIView):
         description='Retrieve leave balances for current employee'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveBalance.objects.none()
         queryset = LeaveBalance.objects.filter(
             org=self.employee.org,
             employee=self.employee
@@ -77,6 +88,8 @@ class LeaveRequestListView(EmployeeRequiredMixin, generics.ListAPIView):
         ],
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveRequest.objects.none()
         employee = self.employee
         scope = (self.request.query_params.get('scope') or '').strip().lower()
 
@@ -169,7 +182,7 @@ class LeaveRequestCreateView(AuditLogMixin, EmployeeRequiredMixin, generics.Gene
         )
 
         if balance.balance_days < working_days:
-            raise ConflictError(
+            raise ValidationError(
                 f'Insufficient leave balance. Available: {balance.balance_days} days, Requested: {working_days} days',
                 code='INSUFFICIENT_BALANCE'
             )
@@ -209,10 +222,13 @@ class LeaveRequestApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
     Approve leave request (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Approve leave request',
-        description='Approve a pending leave request (manager only)'
+        description='Approve a pending leave request (manager only)',
+        request=None,
+        responses={200: LeaveRequestSerializer},
     )
     def post(self, request, id):
         manager = self.employee
@@ -241,10 +257,13 @@ class LeaveRequestRejectView(AuditLogMixin, EmployeeRequiredMixin, generics.Gene
     Reject leave request (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Reject leave request',
-        description='Reject a pending leave request (manager only)'
+        description='Reject a pending leave request (manager only)',
+        request=LeaveRequestRejectSerializer,
+        responses={200: LeaveRequestSerializer},
     )
     def post(self, request, id):
         from .serializers import LeaveRequestRejectSerializer

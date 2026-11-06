@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from core.models import Org, EmployeeProfile
+from core.managers import TenantManager
 
 
 class Timesheet(models.Model):
@@ -34,6 +35,9 @@ class Timesheet(models.Model):
     total_attendance_minutes = models.IntegerField(default=0)
     expected_minutes = models.IntegerField(default=0)
     extra_minutes = models.IntegerField(default=0)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - Week of {self.week_start} ({self.status})"

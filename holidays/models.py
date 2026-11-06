@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.db.models import Q
 from core.models import LegalEntity, Org
+from core.managers import TenantManager
 
 
 class Holiday(models.Model):
@@ -25,6 +26,9 @@ class Holiday(models.Model):
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.NAGER)
     is_public = models.BooleanField(default=True)
     is_override = models.BooleanField(default=False)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.name} ({self.date})"

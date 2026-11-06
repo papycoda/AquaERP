@@ -3,8 +3,9 @@
  */
 
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { getUser, isITStaff } from '../../utils/auth';
-import { useLogout } from '../../hooks';
+import { useEffect } from 'react';
+import { getUser, setUser } from '../../utils/auth';
+import { useCurrentUser, useLogout } from '../../hooks';
 import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { NotificationBell } from './NotificationBell';
 
@@ -86,18 +87,18 @@ const employeeNav: NavItem[] = [
   { to: '/app/clock', label: 'Clock', icon: Icons.clock },
   { to: '/app/timesheet', label: 'Timesheet', icon: Icons.timesheet },
   { to: '/app/leave', label: 'Leave', icon: Icons.leave },
-  { to: '/app/performance', label: 'My Performance', icon: Icons.performance }
+  { to: '/app/performance', label: 'My Reviews', icon: Icons.performance }
 ];
 
 const managerNav: NavItem[] = [
   { to: '/app/manager', label: 'Manager', icon: Icons.manager, requiresRole: 'MANAGER' },
-  { to: '/app/manager/performance', label: 'Team Reviews', icon: Icons.performance, requiresRole: 'MANAGER' },
+  { to: '/app/manager/performance', label: 'Team Performance', icon: Icons.performance, requiresRole: 'MANAGER' },
   { to: '/app/hr/work/clients', label: 'Work Setup', icon: Icons.hr, requiresRole: 'MANAGER' }
 ];
 
 const hrNav: NavItem[] = [
   { to: '/app/hr', label: 'HR Admin', icon: Icons.hr, requiresRole: 'ADMIN' },
-  { to: '/app/hr/performance', label: 'Performance Admin', icon: Icons.performance, requiresRole: 'ADMIN' },
+  { to: '/app/hr/performance', label: 'Review Periods', icon: Icons.performance, requiresRole: 'ADMIN' },
   { to: '/app/hr/weekly-report', label: 'Weekly Report', icon: Icons.timesheet, requiresRole: 'ADMIN' },
   { to: '/app/hr/approvals', label: 'User Approvals', icon: Icons.users, requiresITStaffOrAdmin: true }
 ];
@@ -106,10 +107,17 @@ export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
-  const user = getUser();
+  const currentUser = useCurrentUser();
+  const user = currentUser.data || getUser();
   const { failedCount, failedEvents, discardFailedEvent } = useOfflineQueue();
   const role = user?.employee_profile?.role;
-  const itStaff = isITStaff();
+  const itStaff = user?.employee_profile?.is_it_staff === true;
+
+  useEffect(() => {
+    if (currentUser.data) {
+      setUser(currentUser.data);
+    }
+  }, [currentUser.data]);
 
   const visibleNav = [...employeeNav, ...managerNav, ...hrNav].filter((item) => {
     if (item.hideForRoles?.includes(role as 'MANAGER' | 'ADMIN')) {

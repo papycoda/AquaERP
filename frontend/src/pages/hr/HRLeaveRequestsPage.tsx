@@ -13,7 +13,10 @@ export function HRLeaveRequestsPage() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<LeaveRequestStatus | ''>('');
 
-  const requests = leave.data?.available ? leave.data.data : [];
+  const requests = useMemo(
+    () => (leave.data?.available ? leave.data.data : []),
+    [leave.data],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

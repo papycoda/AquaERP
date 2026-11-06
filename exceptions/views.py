@@ -22,6 +22,9 @@ class ExceptionListView(EmployeeRequiredMixin, generics.ListAPIView):
         description='Retrieve exceptions (own or team if manager), optionally filtered by status'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return ExceptionFlag.objects.none()
+
         # self.employee is guaranteed to be non-None due to EmployeeRequiredMixin
         # Managers can see their team's exceptions
         if self.employee.role == self.employee.Role.MANAGER or self.employee.role == self.employee.Role.ADMIN:
@@ -81,10 +84,13 @@ class ExceptionResolveView(EmployeeRequiredMixin, generics.GenericAPIView):
     Resolve exception (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = ExceptionResolveSerializer
 
     @extend_schema(
         summary='Resolve exception',
-        description='Resolve an open exception (manager only)'
+        description='Resolve an open exception (manager only)',
+        request=ExceptionResolveSerializer,
+        responses={200: ExceptionFlagSerializer},
     )
     def post(self, request, id):
         serializer = ExceptionResolveSerializer(data=request.data)

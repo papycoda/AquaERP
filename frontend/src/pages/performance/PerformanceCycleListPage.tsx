@@ -12,19 +12,19 @@ export function PerformanceCycleListPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Performance Cycles</h1>
+        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Review Periods</h1>
         <p className="text-slate-500">
-          Manage self-review, reviewer, and sign-off windows for each tenant-specific appraisal cycle.
+          Manage self review, manager review, and sign-off windows.
         </p>
       </div>
 
       <PerformanceModeBanner source={dataSource} />
 
       {cyclesQuery.data?.available === false ? (
-        <NotAvailableBanner description="Cycle endpoints are not available yet." />
+        <NotAvailableBanner description="Review period endpoints are not available yet." />
       ) : null}
 
-      <Card title={`Cycles (${cycles.length})`} subtitle="Every cycle remains isolated to the current tenant">
+      <Card title={`Review periods (${cycles.length})`} subtitle="Open and historical review periods">
         {cyclesQuery.isLoading ? (
           <div className="space-y-3">
             <Skeleton className="h-28 w-full" />
@@ -45,7 +45,7 @@ export function PerformanceCycleListPage() {
                       <PerformanceStatusBadge status={cycle.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-500">
-                      {cycle.period_label} • {cycle.frequency}
+                      {cycle.period_label} · {cycle.frequency}
                     </p>
                   </div>
 
@@ -81,7 +81,7 @@ export function PerformanceCycleListPage() {
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-slate-500">
-            No cycles configured yet.
+            No review periods configured yet.
           </div>
         )}
       </Card>

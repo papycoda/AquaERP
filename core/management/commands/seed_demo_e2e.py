@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import json
+import os
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -45,11 +46,12 @@ from timesheets.models import Timesheet
 class Command(BaseCommand):
     help = 'Seed deterministic local demo data for live browser E2E validation.'
 
-    password = 'StrongPass123!'
     org_name = 'AquaERP E2E Demo Org'
 
     @transaction.atomic
     def handle(self, *args, **options):
+        self.demo_password = self._get_demo_password()
+
         org = self._upsert_org()
         legal_entity = self._upsert_legal_entity(org)
         operations = self._upsert_department(org, legal_entity, 'Operations')
@@ -85,25 +87,86 @@ class Command(BaseCommand):
             role=EmployeeProfile.Role.EMPLOYEE,
             manager=manager,
         )
+        review_people = [
+            employee,
+            self._upsert_user(
+                org=org,
+                legal_entity=legal_entity,
+                department=operations,
+                email='amit.kumar@demo.aquaerp.local',
+                first_name='Amit',
+                last_name='Kumar',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                manager=manager,
+            ),
+            self._upsert_user(
+                org=org,
+                legal_entity=legal_entity,
+                department=operations,
+                email='sneha.iyer@demo.aquaerp.local',
+                first_name='Sneha',
+                last_name='Iyer',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                manager=manager,
+            ),
+            self._upsert_user(
+                org=org,
+                legal_entity=legal_entity,
+                department=operations,
+                email='vikram.reddy@demo.aquaerp.local',
+                first_name='Vikram',
+                last_name='Reddy',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                manager=manager,
+            ),
+            self._upsert_user(
+                org=org,
+                legal_entity=legal_entity,
+                department=people_ops,
+                email='meera.nair@demo.aquaerp.local',
+                first_name='Meera',
+                last_name='Nair',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                manager=manager,
+            ),
+            self._upsert_user(
+                org=org,
+                legal_entity=legal_entity,
+                department=operations,
+                email='rahul.singh@demo.aquaerp.local',
+                first_name='Rahul',
+                last_name='Singh',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                manager=manager,
+            ),
+        ]
 
         client = self._upsert_client(org)
         project = self._upsert_project(org, client)
         site = self._upsert_site(org, client)
-        self._upsert_assignment(org, employee, legal_entity, client, project, site)
+        for review_person in review_people:
+            self._upsert_assignment(org, review_person, legal_entity, client, project, site)
         self._reset_runtime_state(org, employee, manager, admin)
         self._upsert_leave_data(org, employee, manager)
 
         rating_scale = self._upsert_rating_scale(org)
         template = self._upsert_template(org, rating_scale, operations, admin)
         cycle = self._upsert_cycle(org, template)
-        appraisal = self._reset_appraisal(org, cycle, template, employee, manager)
+        appraisals = self._reset_demo_appraisals(org, cycle, template, review_people, manager, admin)
+        appraisals.extend(self._reset_employee_review_history(org, template, employee, manager, admin))
 
         self.stdout.write(self.style.SUCCESS('Demo E2E data is ready.'))
-        self.stdout.write('Users:')
-        self.stdout.write(f'  employee: employee@demo.aquaerp.local / {self.password}')
-        self.stdout.write(f'  manager:  manager@demo.aquaerp.local / {self.password}')
-        self.stdout.write(f'  admin:    admin@demo.aquaerp.local / {self.password}')
-        self.stdout.write(f'Appraisal: {appraisal.id}')
+        self.stdout.write('Demo employee, manager, and admin users are ready.')
+        self.stdout.write(f'Appraisals: {len(appraisals)} seeded')
+
+    @staticmethod
+    def _get_demo_password() -> str:
+        password = os.environ.get('AQUAERP_DEMO_PASSWORD')
+        if not password or len(password) < 16:
+            raise CommandError(
+                'Set AQUAERP_DEMO_PASSWORD to a unique value of at least 16 characters.'
+            )
+        return password
 
     def _reset_runtime_state(
         self,
@@ -164,7 +227,7 @@ class Command(BaseCommand):
             user.first_name = first_name
             user.last_name = last_name
             user.is_active = True
-        user.set_password(self.password)
+        user.set_password(self.demo_password)
         user.save()
 
         profile = ensure_user_employee_profile(user)
@@ -415,6 +478,204 @@ class Command(BaseCommand):
         )
         return cycle
 
+    def _reset_demo_appraisals(
+        self,
+        org: Org,
+        cycle: PerformanceCycle,
+        template: PerformanceTemplate,
+        employees: list[EmployeeProfile],
+        manager: EmployeeProfile,
+        admin: EmployeeProfile,
+    ) -> list[AppraisalRecord]:
+        specs = [
+            {
+                'employee': employees[0],
+                'status': AppraisalRecord.Status.SELF_REVIEW,
+                'self_status': AppraisalReviewerAssignment.Status.IN_PROGRESS,
+                'primary_status': AppraisalReviewerAssignment.Status.PENDING,
+                'self_score': Decimal('4.00'),
+                'self_note': 'Drafted highlights for attendance reliability and daily handoff quality.',
+            },
+            {
+                'employee': employees[1],
+                'status': AppraisalRecord.Status.SELF_REVIEW,
+                'self_status': AppraisalReviewerAssignment.Status.IN_PROGRESS,
+                'primary_status': AppraisalReviewerAssignment.Status.PENDING,
+                'self_score': Decimal('4.00'),
+                'self_note': 'Delivered the reconciliation backlog and documented handoff risks.',
+            },
+            {
+                'employee': employees[2],
+                'status': AppraisalRecord.Status.UNDER_REVIEW,
+                'self_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'primary_status': AppraisalReviewerAssignment.Status.IN_PROGRESS,
+                'self_score': Decimal('4.00'),
+                'self_note': 'Shipped the monthly close workflow and improved cycle communication.',
+                'manager_score': Decimal('4.00'),
+                'manager_note': 'Strong delivery. Manager feedback is being finalized.',
+            },
+            {
+                'employee': employees[3],
+                'status': AppraisalRecord.Status.READY,
+                'self_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'primary_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'self_score': Decimal('3.00'),
+                'self_note': 'Met core targets and escalated blockers early.',
+                'manager_score': Decimal('4.00'),
+                'manager_note': 'Consistent sales operations support with clear follow-through.',
+            },
+            {
+                'employee': employees[4],
+                'status': AppraisalRecord.Status.PUBLISHED,
+                'self_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'primary_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'self_score': Decimal('5.00'),
+                'self_note': 'Improved HR record quality and closed policy documentation gaps.',
+                'manager_score': Decimal('5.00'),
+                'manager_note': 'Excellent ownership of HR admin workflows and employee support.',
+                'published_at': timezone.now() - timedelta(days=2),
+                'publisher': admin,
+            },
+            {
+                'employee': employees[5],
+                'status': AppraisalRecord.Status.ACKNOWLEDGED,
+                'self_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'primary_status': AppraisalReviewerAssignment.Status.SUBMITTED,
+                'self_score': Decimal('4.00'),
+                'self_note': 'Stabilized the operations roster and reduced manual follow-ups.',
+                'manager_score': Decimal('4.00'),
+                'manager_note': 'Reliable operations lead with practical next-cycle goals.',
+                'published_at': timezone.now() - timedelta(days=7),
+                'acknowledged_at': timezone.now() - timedelta(days=5),
+                'publisher': admin,
+            },
+        ]
+
+        appraisals = []
+        for spec in specs:
+            appraisal = self._reset_appraisal(
+                org=org,
+                cycle=cycle,
+                template=template,
+                employee=spec['employee'],
+                manager=manager,
+                status=spec['status'],
+                self_status=spec['self_status'],
+                primary_status=spec['primary_status'],
+                self_score=spec.get('self_score'),
+                self_note=spec.get('self_note', ''),
+                manager_score=spec.get('manager_score'),
+                manager_note=spec.get('manager_note', ''),
+                published_at=spec.get('published_at'),
+                acknowledged_at=spec.get('acknowledged_at'),
+                publisher=spec.get('publisher'),
+            )
+            appraisals.append(appraisal)
+        return appraisals
+
+    def _reset_employee_review_history(
+        self,
+        org: Org,
+        template: PerformanceTemplate,
+        employee: EmployeeProfile,
+        manager: EmployeeProfile,
+        admin: EmployeeProfile,
+    ) -> list[AppraisalRecord]:
+        history_specs = [
+            {
+                'cycle': self._upsert_named_cycle(
+                    org,
+                    template,
+                    code='DEMO-H1-2025',
+                    name='Demo H1 2025 Performance Cycle',
+                    period_label='H1 2025 Cycle',
+                    start_date=date(2025, 4, 1),
+                    self_review_deadline=date(2025, 4, 15),
+                    reviewer_deadline=date(2025, 4, 22),
+                    signoff_deadline=date(2025, 4, 29),
+                    lock_date=date(2025, 5, 6),
+                ),
+                'score': Decimal('4.20'),
+                'rating': 'Very Good',
+                'self_note': 'Maintained steady execution while learning the new timesheet workflow.',
+                'manager_note': 'Good progress with clear next steps for exception follow-up.',
+            },
+            {
+                'cycle': self._upsert_named_cycle(
+                    org,
+                    template,
+                    code='DEMO-H2-2025',
+                    name='Demo H2 2025 Performance Cycle',
+                    period_label='H2 2025 Cycle',
+                    start_date=date(2025, 10, 1),
+                    self_review_deadline=date(2025, 10, 15),
+                    reviewer_deadline=date(2025, 10, 22),
+                    signoff_deadline=date(2025, 10, 29),
+                    lock_date=date(2025, 11, 5),
+                ),
+                'score': Decimal('4.30'),
+                'rating': 'Very Good',
+                'self_note': 'Improved schedule discipline and closed all assigned handoffs.',
+                'manager_note': 'Reliable delivery and stronger ownership of site updates.',
+            },
+        ]
+
+        appraisals = []
+        for spec in history_specs:
+            appraisal = self._reset_appraisal(
+                org=org,
+                cycle=spec['cycle'],
+                template=template,
+                employee=employee,
+                manager=manager,
+                status=AppraisalRecord.Status.ACKNOWLEDGED,
+                self_status=AppraisalReviewerAssignment.Status.SUBMITTED,
+                primary_status=AppraisalReviewerAssignment.Status.SUBMITTED,
+                self_score=spec['score'],
+                self_note=spec['self_note'],
+                manager_score=spec['score'],
+                manager_note=spec['manager_note'],
+                published_at=timezone.now() - timedelta(days=30),
+                acknowledged_at=timezone.now() - timedelta(days=28),
+                publisher=admin,
+            )
+            appraisal.official_rating_label = spec['rating']
+            appraisal.save(update_fields=['official_rating_label'])
+            appraisals.append(appraisal)
+        return appraisals
+
+    def _upsert_named_cycle(
+        self,
+        org: Org,
+        template: PerformanceTemplate,
+        *,
+        code: str,
+        name: str,
+        period_label: str,
+        start_date: date,
+        self_review_deadline: date,
+        reviewer_deadline: date,
+        signoff_deadline: date,
+        lock_date: date,
+    ) -> PerformanceCycle:
+        cycle, _created = PerformanceCycle.objects.update_or_create(
+            org=org,
+            code=code,
+            defaults={
+                'name': name,
+                'frequency': 'HALF_YEARLY',
+                'period_label': period_label,
+                'start_date': start_date,
+                'self_review_deadline': self_review_deadline,
+                'reviewer_deadline': reviewer_deadline,
+                'signoff_deadline': signoff_deadline,
+                'lock_date': lock_date,
+                'status': PerformanceCycle.Status.CLOSED,
+                'default_template': template,
+            },
+        )
+        return cycle
+
     def _reset_appraisal(
         self,
         org: Org,
@@ -422,6 +683,17 @@ class Command(BaseCommand):
         template: PerformanceTemplate,
         employee: EmployeeProfile,
         manager: EmployeeProfile,
+        *,
+        status: str = AppraisalRecord.Status.ASSIGNED,
+        self_status: str = AppraisalReviewerAssignment.Status.PENDING,
+        primary_status: str = AppraisalReviewerAssignment.Status.PENDING,
+        self_score: Decimal | None = None,
+        self_note: str = '',
+        manager_score: Decimal | None = None,
+        manager_note: str = '',
+        published_at=None,
+        acknowledged_at=None,
+        publisher: EmployeeProfile | None = None,
     ) -> AppraisalRecord:
         template_snapshot = json.loads(
             json.dumps(PerformanceTemplateSerializer(template).data, default=str)
@@ -445,13 +717,13 @@ class Command(BaseCommand):
         appraisal.template = template
         appraisal.template_version = template.version
         appraisal.template_snapshot = template_snapshot
-        appraisal.status = AppraisalRecord.Status.ASSIGNED
+        appraisal.status = status
         appraisal.official_score = None
         appraisal.official_rating_label = ''
         appraisal.self_score = None
         appraisal.variance_score = None
-        appraisal.published_at = None
-        appraisal.acknowledged_at = None
+        appraisal.published_at = published_at
+        appraisal.acknowledged_at = acknowledged_at
         appraisal.save()
 
         AppraisalResponse.objects.filter(org=org, appraisal=appraisal).delete()
@@ -466,9 +738,11 @@ class Command(BaseCommand):
                 'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.SELF,
                 'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
                 'score_weight': Decimal('1.00'),
-                'status': AppraisalReviewerAssignment.Status.PENDING,
+                'status': self_status,
                 'due_date': cycle.self_review_deadline,
-                'submitted_at': None,
+                'submitted_at': timezone.now() - timedelta(days=9)
+                if self_status == AppraisalReviewerAssignment.Status.SUBMITTED
+                else None,
             },
         )
         primary_assignment, _created = AppraisalReviewerAssignment.objects.update_or_create(
@@ -479,13 +753,150 @@ class Command(BaseCommand):
                 'reviewer_role': AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
                 'contribution_mode': AppraisalReviewerAssignment.ContributionMode.OFFICIAL,
                 'score_weight': Decimal('1.00'),
-                'status': AppraisalReviewerAssignment.Status.PENDING,
+                'status': primary_status,
                 'due_date': cycle.reviewer_deadline,
-                'submitted_at': None,
+                'submitted_at': timezone.now() - timedelta(days=4)
+                if primary_status == AppraisalReviewerAssignment.Status.SUBMITTED
+                else None,
             },
         )
 
         AppraisalReviewerAssignment.objects.filter(org=org, appraisal=appraisal).exclude(
             id__in=[self_assignment.id, primary_assignment.id]
         ).delete()
+
+        self._seed_appraisal_responses(
+            org=org,
+            appraisal=appraisal,
+            template=template,
+            self_assignment=self_assignment,
+            primary_assignment=primary_assignment,
+            self_score=self_score,
+            self_note=self_note,
+            manager_score=manager_score,
+            manager_note=manager_note,
+        )
+
+        if manager_score is not None:
+            appraisal.official_score = manager_score
+            appraisal.official_rating_label = self._rating_label(manager_score)
+            appraisal.self_score = self_score
+            appraisal.variance_score = manager_score - self_score if self_score is not None else None
+            appraisal.save(
+                update_fields=[
+                    'official_score',
+                    'official_rating_label',
+                    'self_score',
+                    'variance_score',
+                ]
+            )
+        elif self_score is not None:
+            appraisal.self_score = self_score
+            appraisal.save(update_fields=['self_score'])
+
+        if published_at and publisher:
+            AppraisalSignoff.objects.update_or_create(
+                org=org,
+                appraisal=appraisal,
+                signoff_role=AppraisalSignoff.SignoffRole.HR,
+                defaults={
+                    'reviewer_assignment': primary_assignment,
+                    'actor': publisher,
+                    'action': AppraisalSignoff.Action.APPROVE,
+                    'comment': 'Published for demo review history',
+                },
+            )
+        if acknowledged_at:
+            AppraisalSignoff.objects.update_or_create(
+                org=org,
+                appraisal=appraisal,
+                signoff_role=AppraisalSignoff.SignoffRole.EMPLOYEE,
+                defaults={
+                    'reviewer_assignment': self_assignment,
+                    'actor': employee,
+                    'action': AppraisalSignoff.Action.ACKNOWLEDGE,
+                    'comment': 'Acknowledged in demo data',
+                },
+            )
         return appraisal
+
+    def _seed_appraisal_responses(
+        self,
+        *,
+        org: Org,
+        appraisal: AppraisalRecord,
+        template: PerformanceTemplate,
+        self_assignment: AppraisalReviewerAssignment,
+        primary_assignment: AppraisalReviewerAssignment,
+        self_score: Decimal | None,
+        self_note: str,
+        manager_score: Decimal | None,
+        manager_note: str,
+    ) -> None:
+        items = list(
+            PerformanceTemplateItem.objects.filter(
+                org=org,
+                section__template=template,
+            ).select_related('section')
+        )
+        rating_item = next((item for item in items if item.item_type == item.ItemType.RATING), None)
+        summary_item = next((item for item in items if item.item_type == item.ItemType.TEXT), None)
+
+        def upsert_response(
+            assignment: AppraisalReviewerAssignment,
+            score: Decimal | None,
+            note: str,
+            submitted: bool,
+        ) -> None:
+            if rating_item and score is not None:
+                AppraisalResponse.objects.update_or_create(
+                    org=org,
+                    appraisal=appraisal,
+                    reviewer_assignment=assignment,
+                    template_item=rating_item,
+                    defaults={
+                        'actor': assignment.reviewer,
+                        'numeric_value': score,
+                        'text_value': '',
+                        'json_value': {},
+                        'is_submitted': submitted,
+                    },
+                )
+            if summary_item and note:
+                AppraisalResponse.objects.update_or_create(
+                    org=org,
+                    appraisal=appraisal,
+                    reviewer_assignment=assignment,
+                    template_item=summary_item,
+                    defaults={
+                        'actor': assignment.reviewer,
+                        'numeric_value': None,
+                        'text_value': note,
+                        'json_value': {},
+                        'is_submitted': submitted,
+                    },
+                )
+
+        upsert_response(
+            self_assignment,
+            self_score,
+            self_note,
+            self_assignment.status == AppraisalReviewerAssignment.Status.SUBMITTED,
+        )
+        upsert_response(
+            primary_assignment,
+            manager_score,
+            manager_note,
+            primary_assignment.status == AppraisalReviewerAssignment.Status.SUBMITTED,
+        )
+
+    def _rating_label(self, score: Decimal) -> str:
+        if score >= Decimal('5.00'):
+            return 'Excellent'
+        if score >= Decimal('4.00'):
+            return 'Very Good'
+        if score >= Decimal('3.00'):
+            return 'Good'
+        if score >= Decimal('2.00'):
+            return 'Fair'
+        return 'Poor'

@@ -62,6 +62,8 @@ class HRPeopleListView(EmployeeFilterMixin, generics.ListAPIView):
         description='Retrieve all employees in the organization with optional filters'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return EmployeeProfile.objects.none()
         return self.apply_filters(self.get_base_queryset())
 
 
@@ -89,6 +91,7 @@ class HRPeopleDetailView(generics.RetrieveUpdateAPIView):
     Retrieve or update a specific person's profile (HR only).
     """
     permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HRPeopleSerializer
 
     @extend_schema(
         summary='Get person details',
@@ -142,6 +145,8 @@ class StaffDirectoryListView(EmployeeFilterMixin, generics.ListAPIView):
         description='List all employees across all legal entities (HR Admin only)'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return EmployeeProfile.objects.none()
         return self.apply_filters(self.get_base_queryset())
 
 
@@ -150,6 +155,7 @@ class StaffDirectoryDetailView(generics.RetrieveUpdateAPIView):
     Staff directory detail view with editing (HR Admin only).
     """
     permission_classes = [IsAuthenticated, IsOrgAdmin]
+    serializer_class = HRPeopleSerializer
 
     @extend_schema(
         summary='Get staff directory entry',
@@ -201,6 +207,8 @@ class HRLeaveTypeListView(generics.ListAPIView):
         description='Retrieve all leave types with extended fields for HR management'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveType.objects.none()
         employee = get_request_employee(self.request)
         return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
@@ -236,6 +244,8 @@ class HRLeaveTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         """Restrict leave type detail operations to the requester's organization."""
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveType.objects.none()
         employee = get_request_employee(self.request)
         return LeaveType.objects.filter(org=employee.org).order_by('name', 'id')
 
@@ -273,6 +283,8 @@ class HRLeaveBalanceListView(generics.ListAPIView):
         description='Retrieve leave balances for all employees with computed fields'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveBalance.objects.none()
         employee = get_request_employee(self.request)
         queryset = LeaveBalance.objects.filter(org=employee.org).select_related(
             'employee__user', 'leave_type'
@@ -399,6 +411,8 @@ class HRLeaveRequestListView(generics.ListAPIView):
         description='Retrieve all leave requests across the organization'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return LeaveRequest.objects.none()
         employee = self.request.user.employee_profile
         queryset = LeaveRequest.objects.filter(org=employee.org).select_related(
             'employee__user', 'leave_type', 'approver__user'
@@ -450,6 +464,8 @@ class HRAssignmentListView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         """Filter assignments by org and query parameters."""
+        if getattr(self, 'swagger_fake_view', False):
+            return Assignment.objects.none()
         employee = self.request.user.employee_profile
         queryset = Assignment.objects.filter(org=employee.org).select_related(
             'employee__user', 'legal_entity', 'client', 'project', 'site'
@@ -537,6 +553,8 @@ class HRAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         """Filter assignments by org."""
+        if getattr(self, 'swagger_fake_view', False):
+            return Assignment.objects.none()
         employee = self.request.user.employee_profile
         return Assignment.objects.filter(org=employee.org).order_by('-created_at')
 
@@ -809,8 +827,9 @@ class ProvisioningPendingListView(generics.ListAPIView):
         description='List all pending HR approval requests'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return UserProvisioning.objects.none()
         employee = self.request.user.employee_profile
-        from hr.models import UserProvisioning
 
         queryset = UserProvisioning.objects.filter(org=employee.org)
 
@@ -842,6 +861,8 @@ class ProvisioningMyRequestsView(generics.ListAPIView):
         description='List provisioning requests created by the current user'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return UserProvisioning.objects.none()
         requester = get_fresh_employee_profile(self.request.user)
         queryset = UserProvisioning.objects.filter(
             org=requester.org,
@@ -1071,6 +1092,8 @@ class WeeklyFlightListView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         """Filter flights by org and week_start."""
+        if getattr(self, 'swagger_fake_view', False):
+            return WeeklyFlight.objects.none()
         employee = self.request.user.employee_profile
         queryset = WeeklyFlight.objects.filter(org=employee.org).select_related(
             'employee__user'
@@ -1112,6 +1135,8 @@ class WeeklyFlightDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         """Restrict flight detail operations to the requester's organization."""
+        if getattr(self, 'swagger_fake_view', False):
+            return WeeklyFlight.objects.none()
         employee = self.request.user.employee_profile
         return WeeklyFlight.objects.filter(org=employee.org).select_related('employee__user')
 

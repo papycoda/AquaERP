@@ -5,10 +5,15 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
+const demoPassword = process.env.AQUAERP_DEMO_PASSWORD;
+if (!demoPassword || demoPassword.length < 16) {
+  throw new Error('Set AQUAERP_DEMO_PASSWORD to a unique value of at least 16 characters for live E2E.');
+}
+
 const credentials = {
-  employee: { email: 'employee@demo.aquaerp.local', password: 'StrongPass123!' },
-  manager: { email: 'manager@demo.aquaerp.local', password: 'StrongPass123!' },
-  admin: { email: 'admin@demo.aquaerp.local', password: 'StrongPass123!' },
+  employee: { email: 'employee@demo.aquaerp.local', password: demoPassword },
+  manager: { email: 'manager@demo.aquaerp.local', password: demoPassword },
+  admin: { email: 'admin@demo.aquaerp.local', password: demoPassword },
 };
 
 const baseURL = (process.env.E2E_BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');

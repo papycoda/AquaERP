@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from core.models import Org, EmployeeProfile
+from core.managers import TenantManager
 
 
 class LeaveType(models.Model):
@@ -9,6 +10,9 @@ class LeaveType(models.Model):
     org = models.ForeignKey(Org, on_delete=models.CASCADE, related_name='leave_types')
     name = models.CharField(max_length=100)
     default_allowance_days = models.IntegerField()
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return self.name
@@ -25,6 +29,9 @@ class LeaveBalance(models.Model):
     leave_type = models.ForeignKey(LeaveType, on_delete=models.CASCADE, related_name='balances')
     year = models.IntegerField()
     balance_days = models.DecimalField(max_digits=5, decimal_places=2)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.leave_type.name} ({self.year}): {self.balance_days} days"
@@ -56,6 +63,9 @@ class LeaveRequest(models.Model):
     reason = models.TextField(null=True, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(null=True, blank=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.employee.user.get_full_name()} - {self.start_date} to {self.end_date} ({self.status})"

@@ -37,7 +37,10 @@ export function HRPeoplePage() {
   const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null);
   const [offboardModalOpen, setOffboardModalOpen] = useState(false);
 
-  const peopleList = people.data?.available ? people.data.data : [];
+  const peopleList = useMemo(
+    () => (people.data?.available ? people.data.data : []),
+    [people.data],
+  );
   const listAvailable = people.data?.available !== false;
 
   const entityOptions = useMemo(() => {

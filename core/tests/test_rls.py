@@ -5,16 +5,38 @@ These tests verify that database-level tenant isolation works correctly
 even if application-level filtering is bypassed.
 """
 from contextlib import contextmanager
+import unittest
 import uuid
 from django.contrib.auth import get_user_model
+from django.apps import apps
 from django.db import connection
 from django.db.models.signals import post_save
 from django.test import TestCase, TransactionTestCase
 
+from core.rls import TENANT_TABLES
 from core.models import Org, Department, EmployeeProfile, LegalEntity
 from core.signals import provision_employee_profile
 
 
+class RLSTableInventoryTests(TestCase):
+    """Keep the RLS table inventory aligned with tenant-scoped models."""
+
+    def test_org_scoped_models_are_in_rls_inventory(self):
+        org_scoped_tables = {
+            model._meta.db_table
+            for model in apps.get_models()
+            if any(field.name == 'org' for field in model._meta.fields)
+        }
+
+        missing_tables = org_scoped_tables - set(TENANT_TABLES)
+        self.assertEqual(
+            missing_tables,
+            set(),
+            f'RLS inventory is missing tenant-scoped tables: {sorted(missing_tables)}',
+        )
+
+
+@unittest.skipUnless(connection.vendor == 'postgresql', 'PostgreSQL RLS checks require PostgreSQL')
 class RLSMigrationTests(TestCase):
     """Test that RLS migration has been applied."""
 
@@ -40,6 +62,7 @@ class RLSMigrationTests(TestCase):
             self.assertIsNotNone(policy, "tenant_isolation_policy should exist")
 
 
+@unittest.skipUnless(connection.vendor == 'postgresql', 'PostgreSQL RLS checks require PostgreSQL')
 class RLSTests(TransactionTestCase):
     """
     Test Row-Level Security behavior.
@@ -148,16 +171,12 @@ class RLSTests(TransactionTestCase):
             _, dept_name = results[0]
             self.assertEqual(dept_name, 'Dept A')
 
-    def test_rls_returns_all_when_session_variable_null(self):
-        """RED: When org_id is NULL, RLS should allow all rows (for superusers/migrations)."""
+    def test_rls_returns_no_rows_when_session_variable_null(self):
+        """RLS should fail closed for normal roles when org_id is unset."""
         with self.rls_cursor() as cursor:
-            # Query should return all departments
             cursor.execute('SELECT id, name FROM departments;')
             results = cursor.fetchall()
-            self.assertEqual(len(results), 2, 'Should see all departments when org_id is unset')
-
-            dept_names = {name for _, name in results}
-            self.assertEqual(dept_names, {'Dept A', 'Dept B'})
+            self.assertEqual(results, [], 'Should not see tenant data when org_id is unset')
 
     def test_rls_blocks_insert_with_wrong_org(self):
         """RED: Verify RLS blocks inserts that don't match session org_id."""

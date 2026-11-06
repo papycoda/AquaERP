@@ -1,3 +1,5 @@
+/* eslint-disable react-refresh/only-export-components */
+
 import { Badge } from '../common';
 
 const statusVariants: Record<string, 'gray' | 'blue' | 'green' | 'yellow' | 'red' | 'orange' | 'aqua'> = {

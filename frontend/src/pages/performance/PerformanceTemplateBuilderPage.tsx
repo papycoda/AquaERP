@@ -87,7 +87,10 @@ export function PerformanceTemplateBuilderPage() {
   const [templatePurpose, setTemplatePurpose] = useState('');
   const [sections, setSections] = useState<BuilderSection[]>([createDefaultSection()]);
 
-  const ratingScales = ratingScalesQuery.data?.available ? ratingScalesQuery.data.data ?? [] : [];
+  const ratingScales = useMemo(
+    () => (ratingScalesQuery.data?.available ? ratingScalesQuery.data.data ?? [] : []),
+    [ratingScalesQuery.data],
+  );
   const dataSource = ratingScalesQuery.data?.source;
   const ratingScaleOptions = ratingScales.map((scale) => ({
     value: scale.id,

@@ -2,6 +2,8 @@
  * Toast Notification System
  */
 
+/* eslint-disable react-refresh/only-export-components */
+
 import { create } from 'zustand';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';

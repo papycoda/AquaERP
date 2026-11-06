@@ -108,7 +108,7 @@ def check_missed_clock_in():
             notification_type = Notification.Type.ALERT
         else:
             title = "Clock in reminder"
-            message = f"Good morning! You haven't clocked in yet today. Please remember to clock in."
+            message = "Good morning! You haven't clocked in yet today. Please remember to clock in."
             notification_type = Notification.Type.REMINDER
 
         notification = create_notification(
@@ -286,8 +286,6 @@ def send_manager_daily_summary(manager):
     # Categorize employees
     not_clocked_in = []
     late_clock_ins = []
-
-    prefs = get_or_create_preferences(manager)
 
     for employee in direct_reports:
         employee_prefs = get_or_create_preferences(employee)

@@ -20,7 +20,6 @@ A React + TypeScript mobile-first web application for workforce operations manag
 - TanStack Query (React Query)
 - Axios
 - Zod (form validation)
-- PWA-ready with vite-plugin-pwa
 
 ## Environment Setup
 

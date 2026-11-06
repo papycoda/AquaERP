@@ -27,6 +27,15 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react()
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            validation: ['zod']
+          }
+        }
+      }
+    },
     server: {
       port: 3000,
       allowedHosts,

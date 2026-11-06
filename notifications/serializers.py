@@ -32,3 +32,20 @@ class NotificationPreferenceSerializer(serializers.ModelSerializer):
 
 class MarkReadSerializer(serializers.Serializer):
     notification_id = serializers.UUIDField()
+
+
+class NotificationListResponseSerializer(serializers.Serializer):
+    notifications = NotificationSerializer(many=True)
+    unread_count = serializers.IntegerField()
+
+
+class UnreadCountSerializer(serializers.Serializer):
+    unread_count = serializers.IntegerField()
+
+
+class MarkReadResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+
+
+class MarkAllReadResponseSerializer(serializers.Serializer):
+    marked_count = serializers.IntegerField()

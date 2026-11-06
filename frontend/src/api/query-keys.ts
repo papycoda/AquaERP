@@ -79,6 +79,7 @@ export const queryKeys = {
 
 export const performanceKeys = {
   all: ['performance'] as const,
+  people: () => [...performanceKeys.all, 'people'] as const,
   ratingScales: () => [...performanceKeys.all, 'rating-scales'] as const,
   templates: () => [...performanceKeys.all, 'templates'] as const,
   template: (id: string) => [...performanceKeys.templates(), id] as const,

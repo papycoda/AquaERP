@@ -169,7 +169,7 @@ class TenantMiddlewareTests(TestCase):
         self.assertEqual(get_current_org_id(), self.org_a.id)
 
         # Clear via response
-        response = middleware.process_response(request, self._get_response_mock(request))
+        middleware.process_response(request, self._get_response_mock(request))
         self.assertIsNone(get_current_org_id())
 
     def test_middleware_skips_admin_paths(self):

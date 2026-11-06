@@ -354,3 +354,69 @@ export interface PerformanceTemplateCreateInput {
   signoff_policy?: Record<string, unknown>;
   sections: PerformanceTemplateSectionInput[];
 }
+
+export type ReviewRecord = AppraisalRecord;
+export type ReviewPeriod = PerformanceCycle;
+export type ReviewForm = PerformanceTemplate;
+
+export type PerformancePersonSuggestedAction =
+  | 'start_review'
+  | 'waiting_on_employee'
+  | 'continue_review'
+  | 'ready_to_publish'
+  | 'completed'
+  | 'view_review';
+
+export interface PerformancePersonReview {
+  id: string;
+  name: string;
+  email: string;
+  role: 'EMPLOYEE' | 'MANAGER' | 'ADMIN';
+  department_name?: string | null;
+  manager_name?: string | null;
+  current_review?: ReviewRecord | null;
+  last_review?: ReviewRecord | null;
+  suggested_action: PerformancePersonSuggestedAction;
+  suggested_action_label: string;
+}
+
+export interface StartReviewInput {
+  employee: string;
+  cycle: string;
+  template?: string | null;
+}
+
+export interface LaunchReviewPeriodInput {
+  name: string;
+  code: string;
+  frequency: string;
+  period_label: string;
+  start_date: string;
+  self_review_deadline: string;
+  reviewer_deadline: string;
+  signoff_deadline: string;
+  lock_date: string;
+  default_template?: string | null;
+  population?: {
+    type: 'all' | 'department' | 'legal_entity' | 'manager_team' | 'selected';
+    department?: string;
+    legal_entity?: string;
+    manager?: string;
+    employee_ids?: string[];
+  };
+  preview_only?: boolean;
+}
+
+export interface LaunchReviewPeriodResult {
+  status?: string;
+  cycle?: ReviewPeriod;
+  selected_count: number;
+  created_count?: number;
+  existing_count?: number;
+  preview_only?: boolean;
+  blockers: Array<{
+    employee?: string;
+    employee_name?: string;
+    reason: string;
+  }>;
+}

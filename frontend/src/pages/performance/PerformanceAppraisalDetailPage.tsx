@@ -3,8 +3,6 @@ import { useParams } from 'react-router-dom';
 import { Button, Card, NotAvailableBanner, Select, Skeleton } from '../../components/common';
 import {
   AppraisalProgressHeader,
-  PerformanceModeBanner,
-  PerformanceStatusBadge,
   ScoreSummaryCard,
   SectionRenderer,
   SignoffPanel,
@@ -29,6 +27,7 @@ import {
   getTemplateSnapshot,
 } from './helpers';
 import type { AppraisalDraftResponseInput, DevelopmentPlanStatus } from '../../types';
+import { actorHelpText, reviewStatusMessage } from './reviewUx';
 
 type AppraisalDetailVariant = 'employee' | 'manager' | 'hr';
 
@@ -61,9 +60,11 @@ export function PerformanceAppraisalDetailPage({
 
   const detail = detailQuery.data?.available ? detailQuery.data.data : null;
   const templateSnapshot = getTemplateSnapshot(detail);
-  const sections = templateSnapshot?.sections ?? [];
+  const sections = useMemo(
+    () => templateSnapshot?.sections ?? [],
+    [templateSnapshot],
+  );
   const actorContext = detail?.actor_context;
-  const dataSource = detailQuery.data?.source ?? developmentPlansQuery.data?.source;
 
   useEffect(() => {
     if (detail) {
@@ -87,16 +88,16 @@ export function PerformanceAppraisalDetailPage({
   const responseViewLabel = getVisibleResponseLabel(detail);
 
   const readOnlyNote = !actorContext?.can_view
-    ? 'You do not have access to this appraisal.'
+    ? 'You do not have access to this review.'
     : canEditContent
       ? undefined
       : actorContext.is_subject
-        ? 'You can view this appraisal, but only your self-assessment is editable. Official review content on your own appraisal is always read-only.'
+        ? 'You can view this review. Only your self review is editable at this step.'
         : actorContext.viewer_scope === 'admin'
-          ? 'You are viewing this appraisal in oversight mode. Workflow actions may be available, but appraisal content remains read-only.'
+          ? 'You are viewing this review in HR oversight mode. Review answers stay read-only unless a workflow action is available.'
           : actorContext.viewer_scope === 'reviewer'
-            ? 'This assigned review is currently read-only because your review step is complete or not active.'
-            : 'This appraisal is read-only in its current state.';
+            ? 'This review is read-only because your step is complete or not active yet.'
+            : 'This review is read-only right now.';
 
   const developmentPlans = developmentPlansQuery.data?.available
     ? developmentPlansQuery.data.data ?? []
@@ -104,7 +105,7 @@ export function PerformanceAppraisalDetailPage({
 
   const handleMutationUnavailable = () => {
     setActionsAvailable(false);
-    toast.error('Performance action endpoint is not available yet');
+    toast.error('Review action endpoint is not available yet');
   };
 
   const handleSaveDraft = async () => {
@@ -148,7 +149,7 @@ export function PerformanceAppraisalDetailPage({
       return;
     }
     setActionsAvailable(true);
-    toast.success(result.data?.message || 'Appraisal published');
+    toast.success(result.data?.message || 'Review published');
   };
 
   const handleAcknowledge = async (comment?: string) => {
@@ -164,9 +165,9 @@ export function PerformanceAppraisalDetailPage({
 
   const headerTitle = detail?.appraisal.employee_name
     ? variant === 'employee'
-      ? `${detail.appraisal.period_label || 'Current cycle'} appraisal`
-      : `${detail.appraisal.employee_name} appraisal`
-    : 'Performance Appraisal';
+      ? `${detail.appraisal.period_label || 'Current'} review`
+      : `${detail.appraisal.employee_name} review`
+    : 'Performance Review';
 
   const headerSubtitle = detail?.appraisal.template_name
     ? `${detail.appraisal.template_name} - ${
@@ -174,7 +175,7 @@ export function PerformanceAppraisalDetailPage({
           ? `Last published ${formatDateTime(detail.appraisal.published_at)}`
           : 'Not published yet'
       }`
-    : 'Review content is driven by the frozen template snapshot assigned to this appraisal.';
+    : 'Complete the current step and save as you go.';
 
   const selfAssignment = detail?.appraisal.reviewer_assignments.find(
     (assignment) => assignment.reviewer_role === 'SELF',
@@ -185,17 +186,17 @@ export function PerformanceAppraisalDetailPage({
 
   const scopeLabel =
     actorContext?.viewer_scope === 'subject'
-      ? 'My appraisal'
+      ? 'My review'
       : actorContext?.viewer_scope === 'reviewer'
         ? 'Assigned manager review'
-        : actorContext?.viewer_scope === 'admin'
+      : actorContext?.viewer_scope === 'admin'
           ? 'Administrative oversight'
           : 'No access';
 
   const submitLabel = actorContext?.can_submit_self
-    ? 'Submit Self Review'
+    ? 'Submit self review'
     : actorContext?.can_submit_review
-      ? 'Submit Manager Review'
+      ? 'Submit manager review'
       : null;
 
   return (
@@ -206,11 +207,9 @@ export function PerformanceAppraisalDetailPage({
           <Skeleton className="h-96 w-full" />
         </div>
       ) : detailQuery.data?.available === false ? (
-        <NotAvailableBanner description="Performance appraisal detail endpoints are not available yet. The shared detail workspace is in place and waiting for backend data." />
+        <NotAvailableBanner description="Review detail endpoints are not available yet. The page is ready and waiting for backend data." />
       ) : detail ? (
         <>
-          <PerformanceModeBanner source={dataSource} />
-
           <AppraisalProgressHeader
             title={headerTitle}
             subtitle={headerSubtitle}
@@ -228,8 +227,8 @@ export function PerformanceAppraisalDetailPage({
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.95fr)]">
             <div className="space-y-6">
               <Card
-                title="Workflow Actions"
-                subtitle="The subject can edit only self-assessment content. Manager review and HR oversight stay separate."
+                title="Next step"
+                subtitle={actorHelpText(actorContext)}
               >
                 <div className="flex flex-wrap gap-3">
                   {actorContext?.can_save_draft ? (
@@ -255,21 +254,21 @@ export function PerformanceAppraisalDetailPage({
                       onClick={handlePublish}
                       isLoading={publish.isPending}
                     >
-                      Publish Appraisal
+                      Publish review
                     </Button>
                   ) : null}
                 </div>
 
                 {!actorContext?.allowed_actions?.length ? (
                   <div className="mt-4 rounded-2xl border border-dashed border-slate-200 px-4 py-6 text-sm text-slate-500">
-                    No workflow actions are available for your current relationship to this appraisal.
+                    There is nothing for you to do on this review right now.
                   </div>
                 ) : null}
 
-                <div className="mt-4 grid gap-3 md:grid-cols-3">
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
-                      Access Scope
+                      Your role
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-900">
                       {scopeLabel}
@@ -277,20 +276,10 @@ export function PerformanceAppraisalDetailPage({
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
-                      Visible Responses
+                      You can see
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-900">
                       {responseViewLabel}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
-                      Allowed Actions
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">
-                      {actorContext?.allowed_actions?.length
-                        ? actorContext.allowed_actions.join(', ')
-                        : 'View only'}
                     </p>
                   </div>
                 </div>
@@ -312,7 +301,7 @@ export function PerformanceAppraisalDetailPage({
               ) : (
                 <Card title="Review Form">
                   <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-slate-500">
-                    Template snapshot data is not available on this appraisal yet.
+                    The review form is not available yet.
                   </div>
                 </Card>
               )}
@@ -324,22 +313,18 @@ export function PerformanceAppraisalDetailPage({
                 sectionScores={detail.section_scores}
               />
 
-              <Card title="Appraisal Facts">
+              <Card title="Review details">
                 <div className="space-y-3 text-sm">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-slate-500">Status</span>
-                    <PerformanceStatusBadge status={detail.appraisal.status} />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-500">Cycle</span>
                     <span className="font-medium text-slate-900">
-                      {detail.appraisal.period_label || detail.appraisal.cycle_name || '-'}
+                      {reviewStatusMessage(detail.appraisal.status)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-500">Template version</span>
+                    <span className="text-slate-500">Review period</span>
                     <span className="font-medium text-slate-900">
-                      {detail.appraisal.template_version || '-'}
+                      {detail.appraisal.period_label || detail.appraisal.cycle_name || '-'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
@@ -424,7 +409,7 @@ export function PerformanceAppraisalDetailPage({
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-sm text-slate-500">
-                    No development plans have been attached to this appraisal yet.
+                    No development plans have been attached to this review yet.
                   </div>
                 )}
               </Card>
@@ -432,7 +417,7 @@ export function PerformanceAppraisalDetailPage({
           </div>
         </>
       ) : (
-        <NotAvailableBanner description="No appraisal payload was returned for this record." />
+        <NotAvailableBanner description="No review payload was returned for this record." />
       )}
     </div>
   );

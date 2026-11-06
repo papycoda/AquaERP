@@ -21,6 +21,7 @@ from .views import (
     DevelopmentPlanViewSet,
     HRPerformanceDashboardView,
     ManagerPerformanceDashboardView,
+    PerformancePeopleView,
 )
 
 # Create router for ViewSets
@@ -49,6 +50,7 @@ router.register(r'development-plans', DevelopmentPlanViewSet, basename='developm
 
 # URL patterns
 urlpatterns = [
+    path('people/', PerformancePeopleView.as_view(), name='performance_people'),
     path('dashboard/hr/', HRPerformanceDashboardView.as_view(), name='performance_dashboard_hr'),
     path(
         'dashboard/managers/',

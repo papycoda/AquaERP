@@ -18,17 +18,23 @@ export interface StoredUser {
 }
 
 /**
- * Store auth token
+ * Store auth token.
+ *
+ * Deprecated: browser authentication now uses an HttpOnly cookie set by the
+ * backend login endpoint. Keep this function as a compatibility no-op for
+ * existing callers while ensuring raw tokens are not stored in localStorage.
  */
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+export function setToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
 }
 
 /**
- * Get auth token
+ * Get auth token.
+ *
+ * Deprecated: tokens are intentionally not exposed to browser JavaScript.
  */
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return null;
 }
 
 /**
@@ -84,7 +90,7 @@ export function getUserRole(): 'EMPLOYEE' | 'MANAGER' | 'ADMIN' | null {
  * Check if user is authenticated
  */
 export function isAuthenticated(): boolean {
-  return !!getToken();
+  return !!getUser();
 }
 
 /**

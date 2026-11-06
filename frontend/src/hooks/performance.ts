@@ -5,8 +5,10 @@ import performanceApi from '../api/performance';
 import type {
   AppraisalDraftResponseInput,
   DevelopmentPlan,
+  LaunchReviewPeriodInput,
   PerformanceAppraisalFilters,
   PerformanceTemplateCreateInput,
+  StartReviewInput,
 } from '../types';
 
 function useInvalidatePerformance() {
@@ -22,6 +24,14 @@ export function usePerformanceRatingScales() {
     queryKey: performanceKeys.ratingScales(),
     queryFn: () => performanceApi.ratingScales.list(),
     staleTime: QUERY_STALE_TIME.LONG,
+  });
+}
+
+export function usePerformancePeople() {
+  return useQuery({
+    queryKey: performanceKeys.people(),
+    queryFn: () => performanceApi.people.list(),
+    staleTime: QUERY_STALE_TIME.SHORT,
   });
 }
 
@@ -103,6 +113,19 @@ export function usePerformanceCycle(id: string) {
   });
 }
 
+export function usePerformanceLaunchReviewPeriod() {
+  const invalidate = useInvalidatePerformance();
+
+  return useMutation({
+    mutationFn: (payload: LaunchReviewPeriodInput) => performanceApi.cycles.launch(payload),
+    onSuccess: (result) => {
+      if (result.available) {
+        invalidate();
+      }
+    },
+  });
+}
+
 export function usePerformanceAppraisals(filters?: PerformanceAppraisalFilters) {
   return useQuery({
     queryKey: performanceKeys.appraisals(filters),
@@ -138,6 +161,19 @@ export function usePerformanceAppraisal(id: string) {
     queryFn: () => performanceApi.appraisals.get(id),
     enabled: Boolean(id),
     staleTime: QUERY_STALE_TIME.MINUTE,
+  });
+}
+
+export function usePerformanceStartReview() {
+  const invalidate = useInvalidatePerformance();
+
+  return useMutation({
+    mutationFn: (payload: StartReviewInput) => performanceApi.appraisals.start(payload),
+    onSuccess: (result) => {
+      if (result.available) {
+        invalidate();
+      }
+    },
   });
 }
 

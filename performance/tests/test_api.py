@@ -299,6 +299,107 @@ class PerformanceApiTests(APITestCase):
         self.assertLessEqual(len(ctx), 8)
         self.assertEqual(response.data['summary']['assigned_reviews'], 1)
 
+    def test_manager_people_endpoint_lists_direct_reports_with_review_status(self):
+        self.client.force_authenticate(user=self.manager_user)
+
+        response = self.client.get('/api/performance/people/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        people_ids = {item['id'] for item in response.data}
+        self.assertIn(str(self.employee.id), people_ids)
+        self.assertNotIn(str(self.manager.id), people_ids)
+        employee_row = next(item for item in response.data if item['id'] == str(self.employee.id))
+        self.assertEqual(employee_row['suggested_action'], 'continue_review')
+        self.assertEqual(employee_row['current_review']['id'], str(self.appraisal.id))
+
+    def test_manager_can_start_review_for_direct_report_once(self):
+        active_template = PerformanceTemplate.objects.create(
+            org=self.org,
+            name='Active Review Form',
+            code='ACTIVE',
+            version=1,
+            status=PerformanceTemplate.Status.ACTIVE,
+        )
+        new_cycle = PerformanceCycle.objects.create(
+            org=self.org,
+            name='H2 2026',
+            code='H2-2026',
+            frequency='SEMI_ANNUAL',
+            period_label='H2 2026',
+            start_date=date(2026, 7, 1),
+            self_review_deadline=date(2026, 12, 10),
+            reviewer_deadline=date(2026, 12, 20),
+            signoff_deadline=date(2026, 12, 27),
+            lock_date=date(2026, 12, 30),
+            status=PerformanceCycle.Status.OPEN_SELF_REVIEW,
+            default_template=active_template,
+        )
+
+        self.client.force_authenticate(user=self.manager_user)
+        response = self.client.post(
+            '/api/performance/appraisals/start/',
+            {'employee': str(self.employee.id), 'cycle': str(new_cycle.id)},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        review_id = response.data['id']
+        self.assertTrue(
+            AppraisalReviewerAssignment.objects.filter(
+                appraisal_id=review_id,
+                reviewer=self.manager,
+                reviewer_role=AppraisalReviewerAssignment.ReviewerRole.PRIMARY,
+            ).exists()
+        )
+
+        duplicate = self.client.post(
+            '/api/performance/appraisals/start/',
+            {'employee': str(self.employee.id), 'cycle': str(new_cycle.id)},
+            format='json',
+        )
+        self.assertEqual(duplicate.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_manager_cannot_start_review_for_non_report(self):
+        self.client.force_authenticate(user=self.other_manager_user)
+        response = self.client.post(
+            '/api/performance/appraisals/start/',
+            {'employee': str(self.employee.id), 'cycle': str(self.cycle.id)},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_launch_preview_returns_blockers(self):
+        employee_without_manager_user, employee_without_manager = self._create_profile(
+            'nomgr@example.com',
+            'No',
+            'Manager',
+        )
+        self.assertIsNotNone(employee_without_manager_user)
+        self.client.force_authenticate(user=self.admin_user)
+
+        response = self.client.post(
+            '/api/performance/cycles/launch/',
+            {
+                'name': 'Annual 2027',
+                'code': 'ANN-2027',
+                'frequency': 'ANNUAL',
+                'period_label': 'Annual 2027',
+                'start_date': '2027-01-01',
+                'self_review_deadline': '2027-01-15',
+                'reviewer_deadline': '2027-01-25',
+                'signoff_deadline': '2027-01-30',
+                'lock_date': '2027-02-01',
+                'population': {'type': 'selected', 'employee_ids': [str(employee_without_manager.id)]},
+                'preview_only': True,
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['selected_count'], 1)
+        self.assertTrue(response.data['blockers'])
+
     def test_scoring_engine_stays_within_query_budget(self):
         secondary_section = PerformanceTemplateSection.objects.create(
             org=self.org,

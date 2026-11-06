@@ -1,14 +1,15 @@
-from rest_framework import generics, status
+from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 from django.utils import timezone
 from .models import Timesheet
-from .serializers import TimesheetDetailSerializer, TimesheetListSerializer
+from .serializers import TimesheetDetailSerializer, TimesheetListSerializer, TimesheetRejectSerializer
 from .services import get_or_create_timesheet, recompute_timesheet, bulk_approve_clean, get_week_start
 from core.permissions import IsManagerOrAdmin, IsEmployeeSelfOrManagerOrAdmin
 from core.mixins import EmployeeRequiredMixin, AuditLogMixin
 from core.models import EmployeeProfile
+from core.serializers import EmptySerializer
 from core.utils import parse_date_param
 from core.exceptions import ValidationError, NotFoundError, PermissionDeniedError
 
@@ -18,10 +19,12 @@ class CurrentTimesheetView(EmployeeRequiredMixin, generics.GenericAPIView):
     Get or create current week's timesheet for employee.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Get current timesheet',
-        description='Retrieve current week timesheet (creates if not exists)'
+        description='Retrieve current week timesheet (creates if not exists)',
+        responses={200: TimesheetDetailSerializer},
     )
     def get(self, request):
         from datetime import date
@@ -48,6 +51,8 @@ class ManagerSubmittedTimesheetListView(EmployeeRequiredMixin, generics.ListAPIV
         description='Retrieve submitted timesheets for manager direct reports, optionally by week_start'
     )
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Timesheet.objects.none()
         direct_reports = EmployeeProfile.objects.filter(org=self.employee.org, manager=self.employee)
 
         queryset = Timesheet.objects.filter(
@@ -88,10 +93,13 @@ class TimesheetSubmitView(AuditLogMixin, EmployeeRequiredMixin, generics.Generic
     Submit timesheet for approval.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Submit timesheet',
-        description='Submit timesheet for approval (locks editing)'
+        description='Submit timesheet for approval (locks editing)',
+        request=None,
+        responses={200: TimesheetDetailSerializer},
     )
     def post(self, request, id):
         employee = self.employee
@@ -126,10 +134,13 @@ class TimesheetApproveView(AuditLogMixin, EmployeeRequiredMixin, generics.Generi
     Approve timesheet (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Approve timesheet',
-        description='Approve a submitted timesheet (manager only)'
+        description='Approve a submitted timesheet (manager only)',
+        request=None,
+        responses={200: TimesheetDetailSerializer},
     )
     def post(self, request, id):
         manager = self.employee
@@ -168,10 +179,13 @@ class TimesheetRejectView(AuditLogMixin, EmployeeRequiredMixin, generics.Generic
     Reject timesheet (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Reject timesheet',
-        description='Reject a submitted timesheet (manager only)'
+        description='Reject a submitted timesheet (manager only)',
+        request=TimesheetRejectSerializer,
+        responses={200: TimesheetDetailSerializer},
     )
     def post(self, request, id):
         from .serializers import TimesheetRejectSerializer
@@ -215,10 +229,12 @@ class TimesheetBulkApproveView(EmployeeRequiredMixin, generics.GenericAPIView):
     Bulk approve clean timesheets (manager only).
     """
     permission_classes = [IsAuthenticated, IsManagerOrAdmin]
+    serializer_class = EmptySerializer
 
     @extend_schema(
         summary='Bulk approve clean timesheets',
-        description='Approve all clean timesheets for direct reports'
+        description='Approve all clean timesheets for direct reports',
+        request=EmptySerializer,
     )
     def post(self, request):
         manager = self.employee

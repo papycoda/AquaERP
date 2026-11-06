@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from core.permissions import get_request_employee
 from .models import (
     RatingScale, RatingScaleOption,
@@ -213,9 +214,11 @@ class AppraisalDetailSerializer(serializers.ModelSerializer):
             'development_plans',
         ]
 
+    @extend_schema_field(AppraisalRecordSerializer)
     def get_appraisal(self, obj):
         return AppraisalRecordSerializer(obj, context=self.context).data
 
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_actor_context(self, obj):
         request = self.context.get('request')
         if not request:
@@ -234,3 +237,55 @@ class AppraisalDetailSerializer(serializers.ModelSerializer):
             ).data
 
         return actor_context
+
+
+class StatusCountSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    count = serializers.IntegerField()
+
+
+class HRPerformanceDashboardSerializer(serializers.Serializer):
+    summary = serializers.DictField()
+    by_status = StatusCountSerializer(many=True)
+    cycles = PerformanceCycleSerializer(many=True)
+    recent_appraisals = AppraisalRecordSummarySerializer(many=True)
+
+
+class ManagerPerformanceDashboardSerializer(serializers.Serializer):
+    summary = serializers.DictField()
+    by_status = StatusCountSerializer(many=True)
+    appraisals = AppraisalRecordSummarySerializer(many=True)
+
+
+class PerformancePersonReviewSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    email = serializers.EmailField()
+    role = serializers.CharField()
+    department_name = serializers.CharField(allow_null=True)
+    manager_name = serializers.CharField(allow_null=True)
+    current_review = serializers.JSONField(allow_null=True)
+    last_review = serializers.JSONField(allow_null=True)
+    suggested_action = serializers.CharField()
+    suggested_action_label = serializers.CharField()
+
+
+class StartReviewSerializer(serializers.Serializer):
+    employee = serializers.UUIDField()
+    cycle = serializers.UUIDField()
+    template = serializers.UUIDField(required=False, allow_null=True)
+
+
+class LaunchReviewPeriodSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=255)
+    code = serializers.CharField(max_length=50)
+    frequency = serializers.CharField(max_length=50, default='CUSTOM')
+    period_label = serializers.CharField(max_length=100)
+    start_date = serializers.DateField()
+    self_review_deadline = serializers.DateField()
+    reviewer_deadline = serializers.DateField()
+    signoff_deadline = serializers.DateField()
+    lock_date = serializers.DateField()
+    default_template = serializers.UUIDField(required=False, allow_null=True)
+    population = serializers.DictField(required=False)
+    preview_only = serializers.BooleanField(default=False)

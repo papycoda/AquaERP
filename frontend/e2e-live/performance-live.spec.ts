@@ -1,9 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
+const demoPassword = process.env.AQUAERP_DEMO_PASSWORD;
+if (!demoPassword || demoPassword.length < 16) {
+  throw new Error('Set AQUAERP_DEMO_PASSWORD to a unique value of at least 16 characters for live E2E.');
+}
+
 const credentials = {
-  employee: { email: 'employee@demo.aquaerp.local', password: 'StrongPass123!' },
-  manager: { email: 'manager@demo.aquaerp.local', password: 'StrongPass123!' },
-  admin: { email: 'admin@demo.aquaerp.local', password: 'StrongPass123!' },
+  employee: { email: 'employee@demo.aquaerp.local', password: demoPassword },
+  manager: { email: 'manager@demo.aquaerp.local', password: demoPassword },
+  admin: { email: 'admin@demo.aquaerp.local', password: demoPassword },
 };
 
 function emailInput(page: Page) {

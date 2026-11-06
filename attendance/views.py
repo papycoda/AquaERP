@@ -6,12 +6,14 @@ from datetime import timedelta
 from django.utils import timezone
 from core.utils import parse_date_param
 from core.exceptions import ValidationError, NotFoundError
+from .models import AttendanceEvent
 from .serializers import AttendanceEventSerializer, AttendanceEventCreateSerializer, AttendanceDaySerializer
 from .services import (
     create_attendance_event,
     compute_daily_attendance,
 )
 from core.models import Assignment
+from core.serializers import EmptySerializer
 from timesheets.services import is_week_locked_for_employee
 
 
@@ -79,10 +81,13 @@ class AttendanceDayView(generics.GenericAPIView):
     Get daily attendance summary.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = EmptySerializer
+    queryset = AttendanceEvent.objects.none()
 
     @extend_schema(
         summary='Get daily attendance',
-        description='Retrieve attendance summary for a specific date'
+        description='Retrieve attendance summary for a specific date',
+        responses={200: AttendanceDaySerializer},
     )
     def get(self, request):
         date_str = request.query_params.get('date')
@@ -110,10 +115,13 @@ class AttendanceWeekView(generics.GenericAPIView):
     Get weekly attendance summary.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = EmptySerializer
+    queryset = AttendanceEvent.objects.none()
 
     @extend_schema(
         summary='Get weekly attendance',
-        description='Retrieve attendance summary for a week'
+        description='Retrieve attendance summary for a week',
+        responses={200: AttendanceDaySerializer(many=True)},
     )
     def get(self, request):
         week_start_str = request.query_params.get('week_start')

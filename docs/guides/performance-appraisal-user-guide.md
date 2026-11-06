@@ -30,13 +30,16 @@ Verification artifact:
 
 The local live verification uses deterministic demo users created by:
 
+- Set `AQUAERP_DEMO_PASSWORD` to a unique secret of at least 16 characters in the local environment first. Do not commit or print it.
 - `python manage.py seed_demo_e2e`
 
 Accounts:
 
-- Employee: `employee@demo.aquaerp.local` / `StrongPass123!`
-- Manager: `manager@demo.aquaerp.local` / `StrongPass123!`
-- Admin: `admin@demo.aquaerp.local` / `StrongPass123!`
+- Employee: `employee@demo.aquaerp.local`
+- Manager: `manager@demo.aquaerp.local`
+- Admin: `admin@demo.aquaerp.local`
+
+All three accounts use the secret supplied through `AQUAERP_DEMO_PASSWORD` when seeding.
 
 Seeded tenant data:
 
@@ -216,11 +219,13 @@ npm.cmd --prefix frontend run build
 
 If the local environment gets into a strange appraisal state, rerun:
 
+Set `AQUAERP_DEMO_PASSWORD` to the same local secret first, then run:
+
 ```powershell
 python manage.py seed_demo_e2e
 ```
 
-or just rerun the live E2E script, which seeds automatically.
+or rerun the live E2E script with the same `AQUAERP_DEMO_PASSWORD` set; it seeds automatically.
 
 ## Implementation Notes
 

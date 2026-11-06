@@ -18,6 +18,14 @@ def aquaerp_exception_handler(exc, context):
     response = exception_handler(exc, context)
 
     if response is not None:
+        error_code = None
+        if hasattr(exc, 'get_codes'):
+            codes = exc.get_codes()
+            if isinstance(codes, str):
+                error_code = codes
+            elif isinstance(codes, dict) and 'detail' in codes:
+                error_code = codes['detail']
+
         # Convert to our standard format
         if isinstance(response.data, dict):
             if 'detail' in response.data:
@@ -27,6 +35,9 @@ def aquaerp_exception_handler(exc, context):
                 if hasattr(error_msg, '__str__'):
                     error_msg = str(error_msg)
                 response.data = {'error': error_msg}
+
+        if error_code and isinstance(response.data, dict):
+            response.data.setdefault('code', error_code)
 
         # Log the error
         view = context.get('view', None)

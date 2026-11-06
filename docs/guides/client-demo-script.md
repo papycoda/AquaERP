@@ -7,15 +7,17 @@ Use seeded backend demo data and keep frontend performance mocks disabled.
 
 1. Deploy the Django API with Postgres and run migrations.
 2. Set the hosted API environment with `DEBUG=False`, a long `SECRET_KEY`, the Sites frontend origin in `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`, and secure cross-site auth cookie settings.
-3. Seed deterministic demo data with `python manage.py seed_demo_e2e`.
+3. Set `AQUAERP_DEMO_PASSWORD` to a unique secret of at least 16 characters in the local or hosted environment, then run `python manage.py seed_demo_e2e` once. Do not commit or print the secret, and do not run the seed command on every server start.
 4. Build the frontend with `VITE_API_BASE_URL` pointed at the hosted API and `VITE_ENABLE_PERFORMANCE_MOCKS=false`.
 5. Host the built frontend on ChatGPT Sites.
 
 ## Demo Accounts
 
-- Employee: `employee@demo.aquaerp.local` / `StrongPass123!`
-- Manager: `manager@demo.aquaerp.local` / `StrongPass123!`
-- Admin: `admin@demo.aquaerp.local` / `StrongPass123!`
+- Employee: `employee@demo.aquaerp.local`
+- Manager: `manager@demo.aquaerp.local`
+- Admin: `admin@demo.aquaerp.local`
+
+All three accounts use the secret supplied through `AQUAERP_DEMO_PASSWORD` when seeding.
 
 ## Guided Walkthrough
 

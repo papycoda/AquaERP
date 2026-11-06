@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.authtoken.models import Token
@@ -234,9 +235,19 @@ class EndToEndEndpointTests(APITestCase):
     def test_auth_login_logout_me_flow(self):
         login = self.client.post('/api/auth/login/', {'email': 'employee@orga.com', 'password': 'StrongPass123!'}, format='json')
         self.assertEqual(login.status_code, status.HTTP_200_OK)
-        token = login.data['token']
+        self.assertNotIn('token', login.data)
+        self.assertIn(settings.AUTH_TOKEN_COOKIE_NAME, login.cookies)
+        self.assertTrue(login.cookies[settings.AUTH_TOKEN_COOKIE_NAME]['httponly'])
+        token = login.cookies[settings.AUTH_TOKEN_COOKIE_NAME].value
         self.assertNotIn('user', login.data['user']['employee_profile'])
 
+        self.client.credentials()
+        self.client.cookies[settings.AUTH_TOKEN_COOKIE_NAME] = token
+        me_cookie = self.client.get('/api/me/')
+        self.assertEqual(me_cookie.status_code, status.HTTP_200_OK)
+        self.assertEqual(me_cookie.data['email'], 'employee@orga.com')
+
+        self.client.cookies.clear()
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
         me = self.client.get('/api/me/')
         self.assertEqual(me.status_code, status.HTTP_200_OK)
@@ -245,6 +256,8 @@ class EndToEndEndpointTests(APITestCase):
 
         logout = self.client.post('/api/auth/logout/', {}, format='json')
         self.assertEqual(logout.status_code, status.HTTP_200_OK)
+        self.assertIn(settings.AUTH_TOKEN_COOKIE_NAME, logout.cookies)
+        self.assertEqual(logout.cookies[settings.AUTH_TOKEN_COOKIE_NAME].value, '')
 
         me_after = self.client.get('/api/me/')
         self.assertEqual(me_after.status_code, status.HTTP_401_UNAUTHORIZED)

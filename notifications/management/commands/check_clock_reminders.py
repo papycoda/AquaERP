@@ -28,7 +28,6 @@ class Command(BaseCommand):
         check_type = options['type']
         now_local = datetime.now(LAGOS_TZ)
         current_time = now_local.time()
-        current_hour = now_local.hour
 
         notifications_created = []
 
@@ -86,7 +85,7 @@ class Command(BaseCommand):
                         notifications_created.append(result)
 
                 self.stdout.write(
-                    self.style.SUCCESS(f'Sent manager daily summaries')
+                    self.style.SUCCESS('Sent manager daily summaries')
                 )
             else:
                 self.stdout.write(

@@ -26,7 +26,10 @@ export function HRLeaveBalancesPage() {
   const [reason, setReason] = useState<string>('');
   const [adjustAvailable, setAdjustAvailable] = useState<boolean | null>(null);
 
-  const balances = balancesQuery.data?.available ? balancesQuery.data.data : [];
+  const balances = useMemo(
+    () => (balancesQuery.data?.available ? balancesQuery.data.data : []),
+    [balancesQuery.data],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

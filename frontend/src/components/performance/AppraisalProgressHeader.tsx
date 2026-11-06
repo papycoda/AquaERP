@@ -11,6 +11,17 @@ function formatDate(value?: string | null): string {
   }).format(new Date(value));
 }
 
+function reviewerRoleLabel(value: string): string {
+  if (value === 'SELF') return 'Employee self review';
+  if (value === 'PRIMARY') return 'Manager review';
+  if (value === 'SECONDARY') return 'Additional reviewer';
+  if (value === 'HR') return 'HR sign-off';
+  return value
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (character: string) => character.toUpperCase());
+}
+
 interface AppraisalProgressHeaderProps {
   title: string;
   subtitle?: string;
@@ -74,13 +85,13 @@ export function AppraisalProgressHeader({
               className="rounded-2xl border border-white/10 bg-black/15 p-4 backdrop-blur-sm"
             >
               <p className="text-xs uppercase tracking-[0.16em] text-slate-400">
-                {assignment.reviewer_role.replace('_', ' ')}
+                {reviewerRoleLabel(assignment.reviewer_role)}
               </p>
               <p className="mt-2 text-sm font-semibold text-white">
                 {assignment.reviewer_name || 'Unassigned'}
               </p>
               <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-300">
-                <span>{assignment.contribution_mode}</span>
+                <span>Due {formatDate(assignment.due_date)}</span>
                 <PerformanceStatusBadge status={assignment.status} />
               </div>
             </div>

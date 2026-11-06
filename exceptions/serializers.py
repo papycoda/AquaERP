@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from .models import ExceptionFlag
 from .codes import get_legacy_exception_code
 
@@ -10,6 +11,7 @@ class ExceptionFlagSerializer(serializers.ModelSerializer):
     code = serializers.SerializerMethodField()
     raw_code = serializers.CharField(source='code', read_only=True)
 
+    @extend_schema_field(serializers.CharField())
     def get_code(self, obj):
         return get_legacy_exception_code(obj.code)
 

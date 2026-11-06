@@ -21,10 +21,10 @@ export function PerformanceTemplateListPage() {
     try {
       const result = await cloneTemplate.mutateAsync(id);
       if (!result.available) {
-        toast.error('Template clone endpoint is not available yet');
+        toast.error('Review form clone endpoint is not available yet');
         return;
       }
-      toast.success('Template cloned');
+      toast.success('Review form cloned');
     } catch (error) {
       toast.error(getApiError(error));
     }
@@ -34,10 +34,10 @@ export function PerformanceTemplateListPage() {
     try {
       const result = await activateTemplate.mutateAsync(id);
       if (!result.available) {
-        toast.error('Template activation endpoint is not available yet');
+        toast.error('Review form activation endpoint is not available yet');
         return;
       }
-      toast.success(result.data?.message || 'Template activated');
+      toast.success(result.data?.message || 'Review form activated');
     } catch (error) {
       toast.error(getApiError(error));
     }
@@ -47,23 +47,23 @@ export function PerformanceTemplateListPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Performance Templates</h1>
+          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Review Forms</h1>
           <p className="text-slate-500">
-            Versioned appraisal templates scoped to the current tenant and configured for department-aware reuse.
+            HR-only form setup for review periods.
           </p>
         </div>
         <Link to="/app/hr/performance/templates/new">
-          <Button>Build Template</Button>
+          <Button>Build Review Form</Button>
         </Link>
       </div>
 
       <PerformanceModeBanner source={dataSource} />
 
       {templatesQuery.data?.available === false ? (
-        <NotAvailableBanner description="Template endpoints are not available yet." />
+        <NotAvailableBanner description="Review form endpoints are not available yet." />
       ) : null}
 
-      <Card title={`Templates (${templates.length})`} subtitle="Activated templates should remain immutable">
+      <Card title={`Review forms (${templates.length})`} subtitle="Active forms are used when review periods launch">
         {templatesQuery.isLoading ? (
           <div className="space-y-3">
             <Skeleton className="h-28 w-full" />
@@ -88,10 +88,10 @@ export function PerformanceTemplateListPage() {
                       <PerformanceStatusBadge status={template.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-500">
-                      {template.code} • v{template.version} • {template.scoring_model}
+                      {template.code} · version {template.version}
                     </p>
                     <p className="mt-2 text-sm text-slate-500">
-                      Sections: {template.sections.length} • Scopes: {template.scopes?.length ?? 0}
+                      Sections: {template.sections.length} · Eligibility rules: {template.scopes?.length ?? 0}
                     </p>
                   </div>
 
@@ -101,7 +101,7 @@ export function PerformanceTemplateListPage() {
                       onClick={() => handleClone(template.id)}
                       isLoading={cloneTemplate.isPending}
                     >
-                      Clone
+                      Duplicate
                     </Button>
                     {template.status !== 'ACTIVE' ? (
                       <Button
@@ -119,7 +119,7 @@ export function PerformanceTemplateListPage() {
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-slate-500">
-            No templates created yet.
+            No review forms created yet.
           </div>
         )}
       </Card>

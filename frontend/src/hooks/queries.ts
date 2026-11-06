@@ -16,7 +16,7 @@ import type {
   UserRole,
   WeeklyFlight
 } from '../types';
-import { setToken, setUser, clearAuth, isAdmin } from '../utils/auth';
+import { setUser, clearAuth, isAdmin } from '../utils/auth';
 import { queueEvent } from '../utils/offlineQueue';
 
 // Auth Queries
@@ -36,7 +36,6 @@ export function useLogin() {
     mutationFn: ({ email, password }: { email: string; password: string }) =>
       authApi.login(email, password),
     onSuccess: (data) => {
-      setToken(data.token);
       setUser(data.user);
       queryClient.setQueryData(queryKeys.currentUser, data.user);
     }

@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 
 from .models import Timesheet
 from .services import compute_daily_breakdown
@@ -40,6 +41,7 @@ class TimesheetListSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'submitted_at', 'approved_at', 'locked_at']
 
+    @extend_schema_field(serializers.DateField())
     def get_week_end(self, obj):
         return obj.week_start + timedelta(days=6)
 
@@ -50,6 +52,7 @@ class TimesheetDetailSerializer(TimesheetListSerializer):
     class Meta(TimesheetListSerializer.Meta):
         fields = TimesheetListSerializer.Meta.fields + ['daily_breakdown']
 
+    @extend_schema_field(TimesheetDailyBreakdownSerializer(many=True))
     def get_daily_breakdown(self, obj):
         return TimesheetDailyBreakdownSerializer(compute_daily_breakdown(obj), many=True).data
 

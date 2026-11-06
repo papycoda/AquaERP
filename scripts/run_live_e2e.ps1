@@ -57,6 +57,10 @@ function Assert-PortFree {
 
 Push-Location $root
 try {
+    if ([string]::IsNullOrWhiteSpace($env:AQUAERP_DEMO_PASSWORD) -or $env:AQUAERP_DEMO_PASSWORD.Length -lt 16) {
+        throw 'Set AQUAERP_DEMO_PASSWORD to a unique value of at least 16 characters before running live E2E.'
+    }
+
     $env:USE_SQLITE = 'True'
     $env:VITE_ENABLE_PERFORMANCE_MOCKS = 'false'
 

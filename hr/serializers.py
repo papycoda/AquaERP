@@ -1,5 +1,6 @@
 """Serializers for HR module."""
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from decimal import Decimal
 from django.db.models import Sum
 from django.utils import timezone
@@ -37,14 +38,17 @@ class HRPeopleSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    @extend_schema_field(serializers.CharField())
     def get_employee_id(self, obj):
         """Generate employee ID from ID or use a custom field."""
         return str(obj.id)[:8].upper()
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_avatar_url(self, obj):
         """Return avatar URL (placeholder for future implementation)."""
         return None
 
+    @extend_schema_field(serializers.CharField())
     def get_status(self, obj):
         """Return employment status based on is_active."""
         return 'ACTIVE' if obj.is_active else 'INACTIVE'
@@ -122,14 +126,17 @@ class HRLeaveBalanceSerializer(LeaveBalanceSerializer):
             'leave_type_code', 'year', 'balance_days', 'available', 'used', 'pending'
         ]
 
+    @extend_schema_field(serializers.CharField())
     def get_leave_type_code(self, obj):
         """Generate a code from the leave type name."""
         return obj.leave_type.name.upper().replace(' ', '_')[:10]
 
+    @extend_schema_field(serializers.DecimalField(max_digits=5, decimal_places=2))
     def get_available(self, obj):
         """Calculate available balance."""
         return max(Decimal('0'), obj.balance_days - self.get_used(obj) - self.get_pending(obj))
 
+    @extend_schema_field(serializers.DecimalField(max_digits=5, decimal_places=2))
     def get_used(self, obj):
         """Calculate used days from approved leave requests."""
         used = getattr(obj, 'used_days_total', None)
@@ -142,6 +149,7 @@ class HRLeaveBalanceSerializer(LeaveBalanceSerializer):
             ).aggregate(total=Sum('working_days'))['total'] or Decimal('0')
         return used
 
+    @extend_schema_field(serializers.DecimalField(max_digits=5, decimal_places=2))
     def get_pending(self, obj):
         """Calculate pending days from pending leave requests."""
         pending = getattr(obj, 'pending_days_total', None)
@@ -199,12 +207,14 @@ class HRAssignmentSerializer(AssignmentSerializer):
             'employee_email', 'legal_entity_name', 'duration_days', 'status'
         ]
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_duration_days(self, obj):
         """Calculate duration in days from start_date to end_date."""
         if obj.start_date and obj.end_date:
             return (obj.end_date - obj.start_date).days
         return None
 
+    @extend_schema_field(serializers.CharField())
     def get_status(self, obj):
         """Calculate assignment status based on dates and is_active flag."""
         from datetime import date as date_module

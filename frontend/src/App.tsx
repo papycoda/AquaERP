@@ -12,6 +12,7 @@ import { ProtectedRoute, ManagerRoute, ManagerOrAdminRoute, HRRoute, ITStaffRout
 
 // Pages
 import { LoginPage } from './pages/LoginPage';
+import { LandingPage } from './pages/LandingPage';
 import { SetPasswordPage } from './pages/SetPasswordPage';
 import {
   DashboardPage,
@@ -82,6 +83,7 @@ function App() {
           <Suspense fallback={<PageLoader />}>
             <Routes>
               {/* Public Routes */}
+              <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/set-password" element={<SetPasswordPage />} />
 
@@ -365,7 +367,6 @@ function App() {
               </Route>
 
               {/* Redirects */}
-              <Route path="/" element={<Navigate to="/app/dashboard" replace />} />
               <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
             </Routes>
           </Suspense>

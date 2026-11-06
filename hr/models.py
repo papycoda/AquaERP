@@ -3,6 +3,7 @@ from django.db import models
 from django.conf import settings
 import uuid
 from core.models import EmployeeProfile, Org
+from core.managers import TenantManager
 
 
 class WeeklyFlight(models.Model):
@@ -23,6 +24,9 @@ class WeeklyFlight(models.Model):
     cost = models.DecimalField(max_digits=10, decimal_places=2, help_text="Flight cost in Naira")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     class Meta:
         db_table = 'weekly_flights'
@@ -75,6 +79,9 @@ class UserProvisioning(models.Model):
     )
     notes = models.TextField(blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
+
+    objects = TenantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return f"{self.employee_profile.user.email} - {self.status}"
