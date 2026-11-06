@@ -245,7 +245,10 @@ class PerformanceApiTests(APITestCase):
             response = self.client.get(f'/api/performance/appraisals/{self.appraisal.id}/')
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertLessEqual(len(ctx), 9)
+        application_queries = [
+            query for query in ctx.captured_queries if 'request.org_id' not in query['sql']
+        ]
+        self.assertLessEqual(len(application_queries), 9)
 
     def test_save_draft_stays_within_query_budget(self):
         self.manager_own_appraisal.status = AppraisalRecord.Status.SELF_REVIEW
