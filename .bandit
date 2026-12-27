@@ -1,2 +1,2 @@
 [bandit]
-exclude = .venv,frontend,core/tests
+exclude = ./.venv,./frontend,./core/tests,./hr/tests,./test_api.py,./test_serializers.py
